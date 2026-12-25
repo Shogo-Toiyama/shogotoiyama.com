@@ -124,5 +124,5 @@
     [350,335,4800],
     [500,555,6500]
   ],
-  "planet": {"direction":[0.42,0.5,1],"startDistance":9000,"radius":4314,"approachStart":0.25}
+  "planet": {"direction":[0.6,0.62,1],"startDistance":9000,"radius":2800,"approachStart":0.25}
 }

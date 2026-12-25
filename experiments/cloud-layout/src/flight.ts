@@ -7,6 +7,7 @@ import { CoarseField } from './coarse-field';
 import { billowNoise } from './noise';
 import { flare, Rift } from './rift';
 import cloudsShader from './clouds.frag?raw';
+import starVisibilityShader from './star-visibility.vert?raw';
 import './flight.css';
 
 // Flight test: the layout as single-colour translucent clouds, with a frame-rate readout.
@@ -40,6 +41,11 @@ const SHAKE_DECAY = [8, 6, 4];
 /** Speed of the shock waves, and how far each pushes the clouds. */
 const WAVE_SPEED = 4200;
 const WAVE_PUSH = [45, 110, 240];
+/**
+ * The great star that puts rainbow ghosts in the lens. It hangs over the clouds on the left:
+ * they hide it for the first half of the flight, and it comes out around the second strike.
+ */
+const STAR_DIRECTION: Vec3 = [-0.622, 0.396, 0.965];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const MAX_PIXELS = 1920 * 1080;
 
@@ -58,7 +64,7 @@ const viewScale = new Vector2();
 const cameraBasis = new Matrix3();
 const material = new RawShaderMaterial({
   glslVersion: GLSL3,
-  vertexShader: 'in vec3 position;\nvoid main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  vertexShader: `precision highp float;\nprecision highp sampler3D;\n${compositionGLSL()}\n${starVisibilityShader}`,
   fragmentShader: `precision highp float;\nprecision highp sampler3D;\n${compositionGLSL()}\n${cloudsShader}`,
   uniforms: {
     ...field.uniforms,
@@ -79,6 +85,8 @@ const material = new RawShaderMaterial({
     waveRadius: { value: new Vector3() },
     wavePush: { value: new Vector3() },
     whiteout: { value: 0 },
+    ghosts: { value: 0 },
+    starDirection: { value: new Vector3(...STAR_DIRECTION).normalize() },
   },
   depthTest: false,
   depthWrite: false,
@@ -252,10 +260,12 @@ const since = STRIKES.map((strike) => (moment - strike) * setting('#seconds'));
   uniforms.planetCenter.value.set(...path.planetAt(0));
   uniforms.riftLight.value =
     0.2 * Math.min(Math.max(since[0] * 10, 0), 1) + 0.25 * Math.min(Math.max(since[1] * 10, 0), 1) + 0.55 * Math.min(Math.max(since[2] * 5, 0), 1) +
-    0.4 * flare(since[0], 6) + 0.7 * flare(since[1], 6) + 1.2 * flare(since[2], 4);
+    0.4 * flare(since[0], 6) + 0.7 * flare(since[1], 6) + 1.2 * flare(since[2], 4) + 1.6 * flare(since[2], 11);
   uniforms.waveRadius.value.fromArray(since.map((s) => Math.max(s, 0) * WAVE_SPEED));
   uniforms.wavePush.value.fromArray(since.map((s, i) => WAVE_PUSH[i] * flare(s, 1.1)));
-  uniforms.whiteout.value = Math.max(ramp(moment, 0.91, 0.99), 0.3 * flare(since[2], 9));
+  // Only in flight: between the clouds, until the rift outshines them.
+  uniforms.ghosts.value = ramp(moment, 0.12, 0.3) * (1 - ramp(moment, 0.8, 0.92));
+  uniforms.whiteout.value = ramp(moment, 0.91, 0.99);
   uniforms.time.value = seconds;
   uniforms.frame.value = frame++ % 64;
   uniforms.maxSteps.value = stepsOverride || setting('#steps');

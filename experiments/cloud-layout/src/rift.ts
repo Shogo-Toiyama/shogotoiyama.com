@@ -138,16 +138,21 @@ void main() {
   float sky = 0.5 + 0.5 * n.y;
   float glint = pow(max(dot(reflect(-v, n), normalize(vec3(-0.45, 0.6, -0.65))), 0.0), 24.0);
   float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  vec3 color = mix(vec3(0.20, 0.21, 0.28), vec3(0.62, 0.64, 0.74), through * 0.6 + sky * 0.4);
-  color += vec3(1.0) * (glint * 0.9 + rim * 0.35);
+  float tone = through * 0.6 + sky * 0.4;
+  vec3 color = mix(vec3(0.17, 0.06, 0.17), vec3(0.90, 0.33, 0.22), smoothstep(0.1, 0.6, tone));
+  color = mix(color, vec3(1.0, 0.74, 0.58), smoothstep(0.6, 1.0, tone));
+  color += vec3(1.0, 0.85, 0.70) * glint * 0.9 + vec3(1.0, 0.55, 0.32) * rim * 0.45;
   // The light of the opening, and the light inside: broken surfaces glow, and it leaks out
   // along the seams.
   vec3 center = (riftMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   float heat = light.x;
-  color += light.y * vec3(0.55) * (0.4 + 0.6 * through);
-  color += heat * 0.5 * max(dot(n, normalize(center - world)), 0.0);
-  color += heat * (surface.x * 0.45 + (1.0 - surface.x) * 1.3 * pow(surface.y, 9.0));
-  color = mix(color, vec3(0.86, 0.80, 0.78), 1.0 - exp(-t / 18000.0));
+  color += light.y * vec3(1.1, 0.42, 0.12) * (0.4 + 0.6 * through);
+  color += vec3(1.3, 0.36, 0.08) * heat * 0.28 * max(dot(n, normalize(center - world)), 0.0);
+  // Hot glass is deep amber in the middle of a face and molten along its edges.
+  color = mix(color, color * vec3(0.95, 0.52, 0.34), min(heat, 1.0));
+  float edge = surface.y;
+  color += vec3(2.0, 0.60, 0.12) * heat * (0.10 * surface.x + 0.30 * edge * edge * through + 1.25 * pow(edge, 14.0));
+  color = mix(color, vec3(0.86, 0.45, 0.32), 1.0 - exp(-t / 22000.0));
   outputColor = vec4(color, t);
 }`;
 
@@ -167,12 +172,13 @@ void main() {
 const LIGHT_FRAGMENT = `precision highp float;
 uniform vec3 viewOrigin;
 uniform float shown;
+uniform vec3 tint;
 in vec3 world;
 in float reveal;
 out vec4 outputColor;
 void main() {
   if (reveal > shown) discard;
-  outputColor = vec4(vec3(1.7), length(world - viewOrigin));
+  outputColor = vec4(tint, length(world - viewOrigin));
 }`;
 
 interface Crystal {
@@ -350,12 +356,12 @@ export class Rift {
     shardMesh.frustumCulled = false;
     this.scene.add(shardMesh);
 
-    const light = (geometry: BufferGeometry) => {
+    const light = (geometry: BufferGeometry, tint: Vector3) => {
       const material = new RawShaderMaterial({
         glslVersion: GLSL3,
         vertexShader: LIGHT_VERTEX,
         fragmentShader: LIGHT_FRAGMENT,
-        uniforms: { ...shared, spread: { value: 1 }, shown: { value: 1 } },
+        uniforms: { ...shared, spread: { value: 1 }, shown: { value: 1 }, tint: { value: tint } },
         side: DoubleSide,
       });
       const mesh = new Mesh(geometry, material);
@@ -403,7 +409,7 @@ export class Rift {
     openingGeometry.setAttribute('position', this.openingShape);
     openingGeometry.setAttribute('along', new Float32BufferAttribute(new Float32Array((ROWS + 1) * 2), 1));
     openingGeometry.setIndex(Array.from({ length: ROWS }, (_, i) => [0, 1, 2, 1, 3, 2].map((k) => i * 2 + k)).flat());
-    this.opening = light(openingGeometry);
+    this.opening = light(openingGeometry, new Vector3(3, 2.8, 2.5));
 
     // Cracks: jagged ribbons from the centre outward, with branches, thinning to a point.
     const ribbon: number[] = [];
@@ -422,8 +428,8 @@ export class Rift {
         const w1 = width * (1 - (i + 1) / steps);
         const px = Math.cos(direction);
         const py = -Math.sin(direction);
-        ribbon.push(x - px * w0, y - py * w0, -8, x + px * w0, y + py * w0, -8, nx + px * w1, ny + py * w1, -8);
-        ribbon.push(x - px * w0, y - py * w0, -8, nx + px * w1, ny + py * w1, -8, nx - px * w1, ny - py * w1, -8);
+        ribbon.push(x - px * w0, y - py * w0, 8, x + px * w0, y + py * w0, 8, nx + px * w1, ny + py * w1, 8);
+        ribbon.push(x - px * w0, y - py * w0, 8, nx + px * w1, ny + py * w1, 8, nx - px * w1, ny - py * w1, 8);
         along.push(s0, s0, s1, s0, s1, s1);
         x = nx;
         y = ny;
@@ -434,7 +440,7 @@ export class Rift {
     const crackGeometry = new BufferGeometry();
     crackGeometry.setAttribute('position', new Float32BufferAttribute(ribbon, 3));
     crackGeometry.setAttribute('along', new Float32BufferAttribute(along, 1));
-    this.cracks = light(crackGeometry);
+    this.cracks = light(crackGeometry, new Vector3(2.4, 0.72, 0.16));
   }
 
   /**
@@ -485,10 +491,11 @@ export class Rift {
       return { direction, rotation, position };
     });
     // Light gathers in the crystals just before the first strike, and flares with each one.
-    const within = first > -0.45 ? 0.55 * phase(first, -0.45, 0) + 0.7 * flare(first, 5) + 0.7 * flare(second, 5) : 0;
+// At rest they glow faintly, as if breathing.
+        const within = 0.24 + 0.07 * Math.sin(time * 0.8) + (first > -0.45 ? 0.55 * phase(first, -0.45, 0) + 0.7 * flare(first, 5) + 0.7 * flare(second, 5) : 0);
     // Seams blaze as each strike lands, then dim, so the tear itself stays the brightest.
-    const brightness = 0.38 + 0.62 * Math.max(flare(first, 5), flare(second, 7), flare(third, 7));
-    const settled = 1 - 0.6 * phase(third, 0.1, 0.7);
+    const brightness = 0.5 + 0.5 * Math.max(flare(first, 5), flare(second, 7), flare(third, 7));
+    const settled = 1 - 0.25 * phase(third, 0.1, 0.7);
 
     const matrix = new Matrix4();
     const position = new Vector3();
