@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Cloud world: translucent flight test</title>
+  </head>
+  <body>
+    <main id="scene" aria-label="単色の透ける雲の谷を飛び、空間の割れ目に入るテスト。タップかスペースで出発。"></main>
+    <div id="hud">
+      <pre id="stats">準備中…</pre>
+      <div class="controls">
+        <button id="fly" type="button">飛ぶ</button>
+        <button id="reset" type="button">戻る</button>
+      </div>
+      <label>飛行の長さ <select id="seconds"></select></label>
+      <label>静止中の解像度 <select id="rest-scale"></select></label>
+      <label>飛行中の解像度 <select id="flight-scale"></select></label>
+      <label>品質（歩数） <select id="steps"></select></label>
+      <pre id="summary"></pre>
+    </div>
+    <script type="module" src="/src/flight.ts"></script>
+  </body>
+</html>

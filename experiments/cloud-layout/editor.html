@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cloud world: layout editor</title>
+  </head>
+  <body>
+    <section class="maps">
+      <div class="panel-title">上から見た地図 <span class="hint">ドラッグ: 移動 ／ 空白をドラッグ: スクロール ／ ホイール: ズーム ／ 空白をダブルクリック: 雲を追加</span></div>
+      <canvas id="map" aria-label="上から見た地図"></canvas>
+    </section>
+
+    <section class="viewer">
+      <div id="scene" aria-label="カメラから見た景色"></div>
+      <div class="timeline">
+        <button id="play" type="button">▶ 再生</button>
+        <input id="progress" type="range" min="0" max="1" step="0.001" value="0" aria-label="航路上の位置" />
+        <output id="progress-label">0%</output>
+      </div>
+      <div class="timeline">
+        <label>再生の長さ <input id="duration" type="number" min="3" max="120" step="1" value="20" /> 秒</label>
+        <label>画質
+          <select id="quality">
+            <option value="0.25" selected>低</option>
+            <option value="0.5">中</option>
+            <option value="1">高</option>
+          </select>
+        </label>
+        <output id="stats"></output>
+      </div>
+      <div class="panel-title">横から見た断面 <span class="hint">航路の点を上下にドラッグ: 高さ ／ 空白をドラッグ: スクロール ／ ホイール: ズーム</span></div>
+      <canvas id="profile" aria-label="横から見た断面"></canvas>
+    </section>
+
+    <aside class="inspector">
+      <div class="buttons">
+        <button id="save" type="button">保存 (⌘S)</button>
+        <output id="save-state"></output>
+      </div>
+      <div class="buttons">
+        <button id="undo" type="button">元に戻す (⌘Z)</button>
+        <button id="fit" type="button">全体を表示</button>
+      </div>
+      <h2 id="selection-title">何も選んでいません</h2>
+      <div id="fields"></div>
+      <div class="buttons" id="selection-buttons"></div>
+      <h2>惑星</h2>
+      <div id="planet-fields"></div>
+      <p class="hint">選んだものは Delete で削除、D で複製。雲は高いものほど明るく描かれます。</p>
+    </aside>
+    <script type="module" src="/src/editor.ts"></script>
+  </body>
+</html>
