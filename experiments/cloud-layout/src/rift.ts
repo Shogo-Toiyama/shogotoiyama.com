@@ -60,7 +60,7 @@ const easeOut = (x: number) => 1 - (1 - x) ** 3;
 const slam = (x: number) => 1 + 2.4 * (x - 1) ** 3 + 1.4 * (x - 1) ** 2;
 
 /** From 0 to 1 almost at once, as something giving way. */
-const snap = (x: number) => 1 - (1 - clamp01(x)) ** 4;
+export const snap = (x: number) => 1 - (1 - clamp01(x)) ** 4;
 /** 1 at the moment of a strike, dying away; 0 before it. */
 export const flare = (since: number, rate: number) => (since > 0 ? Math.exp(-since * rate) : 0);
 /** As slam, but leaving gently: shards start from where they hang without a jump. */
@@ -146,13 +146,16 @@ void main() {
   // along the seams.
   vec3 center = (riftMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   float heat = light.x;
-  color += light.y * vec3(1.1, 0.42, 0.12) * (0.4 + 0.6 * through);
+  color += light.y * vec3(1.5, 0.26, 0.02) * (0.4 + 0.6 * through);
   color += vec3(1.3, 0.36, 0.08) * heat * 0.28 * max(dot(n, normalize(center - world)), 0.0);
   // Hot glass is deep amber in the middle of a face and molten along its edges.
-  color = mix(color, color * vec3(0.95, 0.52, 0.34), min(heat, 1.0));
+  color = mix(color, color * vec3(0.95, 0.36, 0.16), min(max(heat, light.y * 1.2), 1.0));
   float edge = surface.y;
   color += vec3(2.0, 0.60, 0.12) * heat * (0.10 * surface.x + 0.30 * edge * edge * through + 1.25 * pow(edge, 14.0));
-  color = mix(color, vec3(0.86, 0.45, 0.32), 1.0 - exp(-t / 22000.0));
+  // The light within is hottest where a facet is seen straight on, deep orange at a slant.
+  float straight = max(dot(n, v), 0.0);
+  color += light.y * vec3(1.5, 0.42, 0.04) * pow(straight, 5.0) * through;
+  color = mix(color, vec3(0.86, 0.45, 0.32), 1.0 - exp(-t / 45000.0));
   outputColor = vec4(color, t);
 }`;
 
@@ -236,7 +239,6 @@ export class Rift {
   private readonly edges: { slit: number[]; tear: number[]; portal: number[] };
   private readonly openingShape: Float32BufferAttribute;
   private readonly opening: RawShaderMaterial;
-  private readonly cracks: RawShaderMaterial;
 
   /**
    * @param center where the camera passes through
@@ -410,37 +412,6 @@ export class Rift {
     openingGeometry.setAttribute('along', new Float32BufferAttribute(new Float32Array((ROWS + 1) * 2), 1));
     openingGeometry.setIndex(Array.from({ length: ROWS }, (_, i) => [0, 1, 2, 1, 3, 2].map((k) => i * 2 + k)).flat());
     this.opening = light(openingGeometry, new Vector3(3, 2.8, 2.5));
-
-    // Cracks: jagged ribbons from the centre outward, with branches, thinning to a point.
-    const ribbon: number[] = [];
-    const along: number[] = [];
-    const crack = (x: number, y: number, heading: number, from: number, to: number, width: number) => {
-      const steps = Math.max(3, Math.round((to - from) * 14));
-      let direction = heading;
-      for (let i = 0; i < steps; i++) {
-        const s0 = from + ((to - from) * i) / steps;
-        const s1 = from + ((to - from) * (i + 1)) / steps;
-        direction = heading + (rand() - 0.5) * 1.3;
-        const step = (s1 - s0) * RIFT_RADIUS * 2.3;
-        const nx = x + Math.sin(direction) * step;
-        const ny = y + Math.cos(direction) * step * 1.15;
-        const w0 = width * (1 - i / steps);
-        const w1 = width * (1 - (i + 1) / steps);
-        const px = Math.cos(direction);
-        const py = -Math.sin(direction);
-        ribbon.push(x - px * w0, y - py * w0, 8, x + px * w0, y + py * w0, 8, nx + px * w1, ny + py * w1, 8);
-        ribbon.push(x - px * w0, y - py * w0, 8, nx + px * w1, ny + py * w1, 8, nx - px * w1, ny - py * w1, 8);
-        along.push(s0, s0, s1, s0, s1, s1);
-        x = nx;
-        y = ny;
-        if (width > 5 && i > 1 && rand() < 0.3) crack(x, y, heading + (rand() < 0.5 ? -1 : 1) * (0.5 + rand() * 0.5), s1, Math.min(s1 + 0.35, 1), width * 0.5);
-      }
-    };
-    for (let i = 0; i < 11; i++) crack(0, 0, ((i + rand() * 0.7) / 11) * Math.PI * 2, 0, 0.65 + rand() * 0.35, 9);
-    const crackGeometry = new BufferGeometry();
-    crackGeometry.setAttribute('position', new Float32BufferAttribute(ribbon, 3));
-    crackGeometry.setAttribute('along', new Float32BufferAttribute(along, 1));
-    this.cracks = light(crackGeometry, new Vector3(2.4, 0.72, 0.16));
   }
 
   /**
@@ -471,8 +442,6 @@ export class Rift {
     }
     this.openingShape.needsUpdate = true;
     this.opening.uniforms.shown.value = first > 0 ? 1 : -1;
-    // Cracks through the air: a few short ones with the second strike, all of them with the third.
-    this.cracks.uniforms.shown.value = second > 0 ? 0.3 * snap(second / 0.2) + 0.06 * phase(second, 0.2, 0.9) + 0.7 * snap(third / 0.3) : -1;
 
     const turn = time * TURN;
     if (first <= 0 || this.shift === null) this.shift = Math.round(((turn + 0.4) / (Math.PI * 2)) * this.places.length);
@@ -491,8 +460,8 @@ export class Rift {
       return { direction, rotation, position };
     });
     // Light gathers in the crystals just before the first strike, and flares with each one.
-// At rest they glow faintly, as if breathing.
-        const within = 0.24 + 0.07 * Math.sin(time * 0.8) + (first > -0.45 ? 0.55 * phase(first, -0.45, 0) + 0.7 * flare(first, 5) + 0.7 * flare(second, 5) : 0);
+// They glow from the start, as if breathing.
+        const within = 0.72 + 0.10 * Math.sin(time * 0.8) + (first > -0.45 ? 0.15 * phase(first, -0.45, 0) + 0.7 * flare(first, 5) + 0.7 * flare(second, 5) : 0);
     // Seams blaze as each strike lands, then dim, so the tear itself stays the brightest.
     const brightness = 0.5 + 0.5 * Math.max(flare(first, 5), flare(second, 7), flare(third, 7));
     const settled = 1 - 0.25 * phase(third, 0.1, 0.7);

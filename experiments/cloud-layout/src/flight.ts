@@ -1,19 +1,38 @@
-import { GLSL3, Matrix3, Mesh, OrthographicCamera, PlaneGeometry, RawShaderMaterial, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
+import {
+  GLSL3,
+  HalfFloatType,
+  LinearFilter,
+  Matrix3,
+  Mesh,
+  OrthographicCamera,
+  PlaneGeometry,
+  RGBAFormat,
+  RawShaderMaterial,
+  Scene,
+  Vector2,
+  Vector3,
+  WebGLRenderTarget,
+  WebGLRenderer,
+  type IUniform,
+} from 'three';
 import layoutData from '../../cloud-world/layout.json';
 import { VIEW_FORWARD, VIEW_TAN_HALF, compositionGLSL, type Layout } from '../../cloud-world/composition';
 import { SUN_DIRECTION } from '../../cloud-world/path';
 import { flight, type Vec3 } from '../../cloud-world/route';
 import { CoarseField } from './coarse-field';
 import { billowNoise } from './noise';
-import { flare, Rift } from './rift';
+import { flare, Rift, snap } from './rift';
+import sceneShader from './scene.glsl?raw';
 import cloudsShader from './clouds.frag?raw';
+import compositeShader from './composite.frag?raw';
 import starVisibilityShader from './star-visibility.vert?raw';
 import './flight.css';
 
 // Flight test: the layout as single-colour translucent clouds, with a frame-rate readout.
 // At rest the clouds drift; a tap, click or the space key starts the flight, which only
-// ever speeds up: down the valley, through the rift that tears open ahead, into white. The resolution at rest and in flight, and the number of
-// steps a ray may take, can be changed to see what each costs.
+// ever speeds up: down the valley, through the rift that tears open ahead, into white. The clouds are drawn
+// first, smaller than the picture, and everything else is put together with them at full
+// resolution. The clouds' size at rest and in flight, and the number of steps a ray may take, can be changed to see what each costs.
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const layout = layoutData as Layout;
@@ -36,18 +55,18 @@ const cameraAt = (s: number): Vec3 => {
 /** When space gives way, as fractions of the flight's time: a slit, a tear, the whole rift. */
 const STRIKES = [0.4, 0.56, 0.74];
 /** How far each strike turns the camera, in radians, and how fast that dies away. */
-const SHAKE = [0.007, 0.016, 0.04];
+const SHAKE = [0.009, 0.022, 0.052];
 const SHAKE_DECAY = [8, 6, 4];
 /** Speed of the shock waves, and how far each pushes the clouds. */
-const WAVE_SPEED = 4200;
-const WAVE_PUSH = [45, 110, 240];
+const WAVE_SPEED = 15000;
+const WAVE_PUSH = [80, 200, 420];
 /**
  * The great star that puts rainbow ghosts in the lens. It hangs over the clouds on the left:
  * they hide it for the first half of the flight, and it comes out around the second strike.
  */
 const STAR_DIRECTION: Vec3 = [-0.622, 0.396, 0.965];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const MAX_PIXELS = 1920 * 1080;
+const MAX_PIXELS = phone ? 1280 * 720 : 1920 * 1080;
 
 const container = $('#scene');
 const renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -62,45 +81,77 @@ const bakeMs = performance.now() - bakeStart;
 const resolution = new Vector2();
 const viewScale = new Vector2();
 const cameraBasis = new Matrix3();
-const material = new RawShaderMaterial({
-  glslVersion: GLSL3,
-  vertexShader: `precision highp float;\nprecision highp sampler3D;\n${compositionGLSL()}\n${starVisibilityShader}`,
-  fragmentShader: `precision highp float;\nprecision highp sampler3D;\n${compositionGLSL()}\n${cloudsShader}`,
-  uniforms: {
-    ...field.uniforms,
-    resolution: { value: resolution },
-    viewOrigin: { value: new Vector3() },
-    cameraBasis: { value: cameraBasis },
-    viewScale: { value: viewScale },
-    planetCenter: { value: new Vector3() },
-    planetRadius: { value: layout.planet.radius },
-    sunDirection: { value: new Vector3(...SUN_DIRECTION) },
-    billows: { value: billowNoise() },
-    time: { value: 0 },
-    frame: { value: 0 },
-    maxSteps: { value: 160 },
-    riftLayer: { value: null },
-    riftCenter: { value: new Vector3(...cameraAt(1)) },
-    riftLight: { value: 0 },
-    waveRadius: { value: new Vector3() },
-    wavePush: { value: new Vector3() },
-    whiteout: { value: 0 },
-    ghosts: { value: 0 },
-    starDirection: { value: new Vector3(...STAR_DIRECTION).normalize() },
-  },
-  depthTest: false,
-  depthWrite: false,
+const uniforms: Record<string, IUniform> = {
+  ...field.uniforms,
+  resolution: { value: resolution },
+  viewOrigin: { value: new Vector3() },
+  cameraBasis: { value: cameraBasis },
+  viewScale: { value: viewScale },
+  planetCenter: { value: new Vector3() },
+  planetRadius: { value: layout.planet.radius },
+  sunDirection: { value: new Vector3(...SUN_DIRECTION) },
+  billows: { value: billowNoise() },
+  time: { value: 0 },
+  frame: { value: 0 },
+  maxSteps: { value: 160 },
+  riftLayer: { value: null },
+  riftCenter: { value: new Vector3(...cameraAt(1)) },
+  riftLight: { value: 0 },
+  waveRadius: { value: new Vector3() },
+  wavePush: { value: new Vector3() },
+  riftReach: { value: 1e9 },
+  crackTear: { value: 0 },
+  crackPortal: { value: 0 },
+  tearLength: { value: 0 },
+  frontClouds: { value: null },
+  backClouds: { value: null },
+  whiteout: { value: 0 },
+  ghosts: { value: 0 },
+  starDirection: { value: new Vector3(...STAR_DIRECTION).normalize() },
+};
+const pass = (vertexShader: string, fragmentShader: string, own: Record<string, IUniform>) => {
+  const material = new RawShaderMaterial({
+    glslVersion: GLSL3,
+    vertexShader: `precision highp float;\nprecision highp sampler3D;\n${vertexShader}`,
+    fragmentShader: `precision highp float;\nprecision highp sampler3D;\n${fragmentShader}`,
+    uniforms: { ...uniforms, ...own },
+    depthTest: false,
+    depthWrite: false,
+  });
+  const quad = new Mesh(new PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  const scene = new Scene();
+  scene.add(quad);
+  return scene;
+};
+/** The cloud pass's own resolution. */
+const cloudResolution = new Vector2();
+const cloudPass = pass('in vec3 position;\nvoid main() { gl_Position = vec4(position.xy, 0.0, 1.0); }', `${compositionGLSL()}\n${sceneShader}\n${cloudsShader}`, {
+  resolution: { value: cloudResolution },
 });
-const { viewOrigin, cameraBasis: basisUniform, viewScale: scaleUniform } = material.uniforms;
+const compositePass = pass(`${compositionGLSL()}\n${starVisibilityShader}`, `${sceneShader}\n${compositeShader}`, {});
+const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+/** One for rest and one for flight, so taking off does not have to make a new one. */
+const cloudLayers = [0, 1].map(
+  () => new WebGLRenderTarget(1, 1, { count: 2, type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }),
+);
+function drawClouds(inFlight: boolean) {
+  const target = cloudLayers[inFlight ? 1 : 0];
+  const scale = setting(inFlight ? '#flight-scale' : '#rest-scale');
+  target.setSize(Math.max(Math.round(resolution.x * scale), 1), Math.max(Math.round(resolution.y * scale), 1));
+  cloudResolution.set(target.width, target.height);
+  renderer.setRenderTarget(target);
+  renderer.render(cloudPass, camera);
+  renderer.setRenderTarget(null);
+  uniforms.frontClouds.value = target.textures[0];
+  uniforms.backClouds.value = target.textures[1];
+}
+
+const { viewOrigin, cameraBasis: basisUniform, viewScale: scaleUniform } = uniforms;
 const rift = new Rift(cameraAt(1), VIEW_FORWARD, { viewOrigin, cameraBasis: basisUniform, viewScale: scaleUniform });
-material.uniforms.riftLayer.value = rift.target.texture;
+uniforms.riftLayer.value = rift.target.texture;
 // Draw it once now, so its shaders are ready and the flight does not stall as it opens.
 rift.render(renderer, [2, 2, 2], 0, 16, 16);
-const quad = new Mesh(new PlaneGeometry(2, 2), material);
-quad.frustumCulled = false;
-const scene = new Scene();
-scene.add(quad);
-const camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
 // ---------------------------------------------------------------- settings
 
@@ -116,11 +167,12 @@ function fillSelect(select: HTMLSelectElement, options: [string, number][], init
 const scales: [string, number][] = [
   ['100%', 1],
   ['75%', 0.75],
+  ['60%', 0.6],
   ['50%', 0.5],
   ['35%', 0.35],
   ['25%', 0.25],
 ];
-fillSelect($('#rest-scale'), scales, phone ? 0.5 : 1);
+fillSelect($('#rest-scale'), scales, phone ? 0.5 : 0.6);
 fillSelect($('#flight-scale'), scales, phone ? 0.35 : 0.5);
 fillSelect(
   $('#steps'),
@@ -156,8 +208,11 @@ let flightFrames: number[] = [];
 /** ?t= holds the clock, in seconds, for tests of the idle motion. */
 const heldTime = new URLSearchParams(location.search).get('t');
 
-/** From rest, ever faster: the camera is at top speed as it enters the rift. */
-const easeFlight = (u: number) => u * u;
+/**
+ * From a slow drift to a rush: at the end the camera goes three and a half times its average
+ * speed, so it bursts through the rift.
+ */
+const easeFlight = (u: number) => 0.25 * u ** 2 + 0.75 * u ** 4;
 
 function fly() {
   if (flying) return;
@@ -206,11 +261,12 @@ let frame = 0;
 let hudTimer = 0;
 
 let lastSize = '';
+let warm = false;
 
-function resize(scale: number) {
+function resize() {
   const width = container.clientWidth;
   const height = container.clientHeight;
-  const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(MAX_PIXELS / (width * height))) * scale;
+  const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(MAX_PIXELS / (width * height)));
   const size = `${width}x${height}@${ratio}`;
   if (size !== lastSize) {
     lastSize = size;
@@ -236,7 +292,6 @@ function tick(now: number) {
   const seconds = heldTime === null ? now / 1000 : Number(heldTime);
 const since = STRIKES.map((strike) => (moment - strike) * setting('#seconds'));
 
-  const uniforms = material.uniforms;
   const position = cameraAt(easeFlight(moment));
   // The camera never turns: it looks the way the opening view does, all the way in.
   const forward = new Vector3(...VIEW_FORWARD);
@@ -245,6 +300,8 @@ const since = STRIKES.map((strike) => (moment - strike) * setting('#seconds'));
   // Only the strikes jolt it: hardest at first, and between the last two a low rumble.
   let jolt = since[1] > 0 && since[2] < 0 ? 0.0016 : 0;
   since.forEach((s, i) => (jolt += SHAKE[i] * flare(s, SHAKE_DECAY[i])));
+  // The rush into the rift rattles it too.
+  jolt += 0.004 * ramp(moment, 0.82, 1);
   if (calm) jolt *= 0.15;
   if (jolt > 1e-5) {
     const beat = moment * setting('#seconds');
@@ -259,29 +316,43 @@ const since = STRIKES.map((strike) => (moment - strike) * setting('#seconds'));
   // The planet stays where it is, part of the sky.
   uniforms.planetCenter.value.set(...path.planetAt(0));
   uniforms.riftLight.value =
-    0.2 * Math.min(Math.max(since[0] * 10, 0), 1) + 0.25 * Math.min(Math.max(since[1] * 10, 0), 1) + 0.55 * Math.min(Math.max(since[2] * 5, 0), 1) +
+    // The crystals' own glow, breathing with them, then what each strike lets out.
+    0.55 + 0.08 * Math.sin(seconds * 0.8) + 0.05 * Math.min(Math.max(since[0] * 10, 0), 1) + 0.1 * Math.min(Math.max(since[1] * 10, 0), 1) + 0.3 * Math.min(Math.max(since[2] * 5, 0), 1) +
     0.4 * flare(since[0], 6) + 0.7 * flare(since[1], 6) + 1.2 * flare(since[2], 4) + 1.6 * flare(since[2], 11);
+  // Space cracks a little round the slit, further round the tear, and widely round the opening.
+  const creep = (s: number) => Math.min(Math.max(s, 0), 1);
+  uniforms.crackTear.value = 0.42 * snap(since[0] / 0.12) + 0.04 * creep(since[0]) + 0.54 * snap(since[1] / 0.16) + 0.1 * creep(since[1]);
+  uniforms.tearLength.value = 250 + 350 * snap(since[1] / 0.16);
+  uniforms.crackPortal.value = since[2] > 0.06 ? 0.9 * snap((since[2] - 0.06) / 0.3) + 0.1 * creep(since[2]) : 0;
   uniforms.waveRadius.value.fromArray(since.map((s) => Math.max(s, 0) * WAVE_SPEED));
-  uniforms.wavePush.value.fromArray(since.map((s, i) => WAVE_PUSH[i] * flare(s, 1.1)));
+  uniforms.wavePush.value.fromArray(since.map((s, i) => WAVE_PUSH[i] * flare(s, 2.4)));
   // Only in flight: between the clouds, until the rift outshines them.
-  uniforms.ghosts.value = ramp(moment, 0.12, 0.3) * (1 - ramp(moment, 0.8, 0.92));
-  uniforms.whiteout.value = ramp(moment, 0.91, 0.99);
+  uniforms.ghosts.value = ramp(moment, 0.05, 0.2) * (1 - ramp(moment, 0.86, 0.95));
+  uniforms.whiteout.value = ramp(moment, 0.955, 0.995);
   uniforms.time.value = seconds;
   uniforms.frame.value = frame++ % 64;
   uniforms.maxSteps.value = stepsOverride || setting('#steps');
 
-  resize(flying ? setting('#flight-scale') : setting('#rest-scale'));
+  resize();
   // The view widens with speed.
-  viewScale.multiplyScalar((1 + 0.3 * moment ** 3) * (1 + (calm ? 0 : 0.07) * flare(since[2], 6)));
+  viewScale.multiplyScalar((1 + 0.38 * moment ** 5) * (1 + (calm ? 0 : 0.07) * flare(since[2], 6)));
   rift.render(renderer, since, seconds, resolution.x, resolution.y);
-  renderer.render(scene, camera);
+  // Until the first strike the rift is only the star of crystals.
+  uniforms.riftReach.value = since[0] > 0 ? 1e9 : 1000;
+  if (!warm) {
+    // Make both sizes and their shaders before anything moves.
+    drawClouds(true);
+    warm = true;
+  }
+  drawClouds(flying);
+  renderer.render(compositePass, camera);
 
   if (now - hudTimer > 250) {
     hudTimer = now;
     const average = recent.reduce((sum, ms) => sum + ms, 0) / recent.length;
     $('#stats').textContent =
       `${(1000 / average).toFixed(1)} fps  ${average.toFixed(1)} ms\n` +
-      `${resolution.x}x${resolution.y}  ${flying ? '飛行中' : moment >= 1 ? '到着' : '静止'}  ${(moment * 100).toFixed(0)}%\n` +
+      `${resolution.x}x${resolution.y}（雲 ${cloudResolution.x}x${cloudResolution.y}）  ${flying ? '飛行中' : moment >= 1 ? '到着' : '静止'}  ${(moment * 100).toFixed(0)}%\n` +
       `雲 ${layout.masses.length} 個  焼き込み ${bakeMs.toFixed(0)} ms`;
   }
   requestAnimationFrame(tick);
