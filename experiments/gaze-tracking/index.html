@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>視線追跡ラボ</title>
+  </head>
+  <body>
+    <main id="diagnostics">
+      <header>
+        <div>
+          <h1>視線追跡ラボ</h1>
+          <p>カメラ映像で顔・まぶた・虹彩の推定を確認します。映像はブラウザ内で処理します。</p>
+        </div>
+        <div class="actions">
+          <button id="start">カメラを開始</button>
+          <button id="stop" disabled>停止</button>
+          <a href="/live.html">視線を試す</a>
+          <button id="open-capture">視線の収録</button>
+        </div>
+      </header>
+      <div class="review-actions">
+        <button id="show-last-capture" hidden>直近の録画を見る</button>
+        <button id="open-review">保存した収録を開く</button>
+        <input id="review-files" type="file" accept=".json,.webm,.mp4,video/*" multiple hidden>
+      </div>
+      <p id="status" role="status">カメラは停止中です。</p>
+      <div class="layout">
+        <section aria-labelledby="camera-title">
+          <div class="section-head">
+            <h2 id="camera-title">カメラ</h2>
+            <div class="toggles">
+              <label><input type="checkbox" id="mesh"> 顔メッシュ</label>
+              <label><input type="checkbox" id="eyes" checked> 目と虹彩</label>
+              <label><input type="checkbox" id="mirror" checked> ミラー</label>
+            </div>
+          </div>
+          <div id="preview">
+            <video id="video" muted playsinline></video>
+            <canvas id="overlay" aria-hidden="true"></canvas>
+            <span id="placeholder">カメラを開始すると、ここに映像が表示されます。</span>
+          </div>
+          <div class="section-head metrics">
+            <span>入力 <strong id="input">—</strong></span>
+            <span>推定 <strong id="fps">—</strong></span>
+            <span>推論中央値 <strong id="latency">—</strong></span>
+            <span>顔検出率 <strong id="coverage">—</strong></span>
+          </div>
+        </section>
+        <aside>
+          <section aria-labelledby="target-title">
+            <div class="section-head"><h2 id="target-title">注視ターゲット</h2></div>
+            <div id="targets" role="group" aria-label="注視方向">
+              <button data-target="up" aria-label="上" aria-pressed="false"></button>
+              <button data-target="left" aria-label="左" aria-pressed="false"></button>
+              <button data-target="center" aria-label="中央" aria-pressed="true"></button>
+              <button data-target="right" aria-label="右" aria-pressed="false"></button>
+              <button data-target="down" aria-label="下" aria-pressed="false"></button>
+            </div>
+            <p class="hint">頭を固定して、選んだ点を数秒見てください。</p>
+          </section>
+          <section aria-labelledby="signal-title">
+            <div class="section-head"><h2 id="signal-title">虹彩の相対位置</h2></div>
+            <div class="series"><span>● 横 u</span><span>● 縦 v</span></div>
+            <canvas id="signal" width="640" height="176" aria-label="両目平均の直近5秒の時系列" role="img"></canvas>
+            <table>
+              <thead><tr><th>目</th><th>横 u</th><th>縦 v</th><th>開き</th></tr></thead>
+              <tbody id="readings">
+                <tr><th scope="row">左</th><td>—</td><td>—</td><td>—</td></tr>
+                <tr><th scope="row">右</th><td>—</td><td>—</td><td>—</td></tr>
+              </tbody>
+            </table>
+            <p class="hint" id="face">顔の位置と大きさ —</p>
+            <p class="hint">グラフは両目の平均。値は目幅に対する比です。</p>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <section id="capture" aria-label="視線校正の収録" hidden>
+      <div id="capture-setup" class="capture-card">
+        <h2>視線校正の収録</h2>
+        <label for="capture-mode">収録モード</label>
+        <select id="capture-mode" aria-describedby="capture-mode-help">
+          <option value="moving">頭を動かしながら · 36点 × 6ブロック（約8分）</option>
+          <option value="random">ランダム点 · 48点 × 4ブロック（約6分）</option>
+          <option value="drift">ずれの原因を調べる · クリック（休憩込みで約9分）</option>
+          <option value="motion">頭を動かす · 9点</option>
+          <option value="baseline">正面固定 · 9点 × 2巡</option>
+        </select>
+        <p id="capture-mode-help"></p>
+        <video id="capture-preview" muted playsinline hidden></video>
+        <p id="capture-setup-status" role="status">録画前にカメラ映像と画角を確認できます。</p>
+        <label for="camera-note">画角・照明などのメモ（任意）</label>
+        <input id="camera-note" maxlength="160" placeholder="例：標準の画角、室内照明">
+        <p>スペースキーで次の指示へ · Escで中断 · 終了後に動画と注視ログを保存</p>
+        <div class="actions">
+          <button id="prepare-capture">カメラを確認</button>
+          <button id="start-capture" disabled>録画を開始</button>
+          <button id="close-capture">戻る</button>
+        </div>
+      </div>
+      <div id="capture-stage" hidden>
+        <div class="capture-toolbar">
+          <span id="capture-progress"></span>
+          <button id="finish-capture">録画を終了</button>
+        </div>
+        <div id="capture-dot" aria-hidden="true" hidden></div>
+        <div id="capture-align" aria-hidden="true" hidden>
+          <video id="align-video" muted playsinline></video>
+          <canvas id="align-snapshot"></canvas>
+        </div>
+        <div id="capture-instruction" role="status" aria-atomic="true">
+          <div id="capture-command"></div>
+          <div id="capture-detail"></div>
+        </div>
+      </div>
+      <div id="capture-result" class="capture-card" hidden>
+        <h2 id="capture-result-title"></h2>
+        <p id="capture-result-info" role="status"></p>
+        <div id="capture-review" hidden>
+          <video id="capture-playback" controls playsinline></video>
+          <div id="review-stage" aria-label="収録時の注視点">
+            <div id="review-dot" hidden></div>
+            <span id="review-command"></span>
+          </div>
+        </div>
+        <div class="actions">
+          <a id="download-video" download hidden>動画を保存</a>
+          <a id="download-log" download hidden>注視ログを保存</a>
+          <button id="retake-capture" hidden>もう一度収録</button>
+          <button id="exit-capture-result">戻る</button>
+        </div>
+      </div>
+    </section>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

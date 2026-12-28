@@ -1,0 +1,98 @@
+<!doctype html>
+<meta charset="utf-8">
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from '/vision.mjs';
+import { eyeFeatures, eyePatch, eyes } from '/features.js';
+
+function distance(a, b, w, h) {
+  return Math.hypot((a.x - b.x) * w, (a.y - b.y) * h);
+}
+
+const hex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+
+function summarize(result, source, width, height, timestamp) {
+  const points = result.faceLandmarks[0];
+  if (!points) return { t: timestamp };
+  const a = points[234], b = points[454], nose = points[1];
+  const forehead = points[10], chin = points[152];
+  const size = distance(a, b, width, height) / width;
+  const tall = distance(forehead, chin, width, height) / height;
+  const x = (a.x + b.x) / 2, y = (forehead.y + chin.y) / 2;
+  const irisRing = eyes.map((eye) => {
+    const p = { ...points[eye.iris], x: 0, y: 0 };
+    for (let i = 1; i <= 4; i++) {
+      p.x += points[eye.iris + i].x / 4;
+      p.y += points[eye.iris + i].y / 4;
+    }
+    return eyeFeatures({ ...points, [eye.iris]: p }, eye, width, height);
+  });
+  return {
+    t: timestamp,
+    eyes: eyes.map(eye => eyeFeatures(points, eye, width, height)),
+    irisRing,
+    patch: eyes.map(eye => hex(eyePatch(source, points, eye, width, height))),
+    pose: [x, y, size, (nose.x-x)/size, (nose.y-y)/tall, (a.z-b.z)/size,
+      Math.atan2((b.y-a.y)*height, (b.x-a.x)*width)],
+    rotationMatrix: result.facialTransformationMatrixes[0]?.data ?? null,
+  };
+}
+
+window.startExtraction = async ({ width, height, mode, timestamps, sampleStep }) => {
+  const bundle = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
+  const model = await FaceLandmarker.createFromOptions(bundle, {
+    baseOptions: { modelAssetPath: '/mediapipe/face_landmarker.task', delegate: 'CPU' },
+    runningMode: mode,
+    numFaces: 1,
+    outputFacialTransformationMatrixes: true,
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { alpha: false });
+  const stride = width * height * 1.5;
+  const reader = (await fetch('/frames.yuv')).body.getReader();
+  let chunk = new Uint8Array(0);
+  let offset = 0;
+  let index = 0;
+  let inferenceMs = -1;
+  const pixels = new Uint8Array(stride);
+  const next = async (batchSize) => {
+    const rows = [];
+    const start = index;
+    for (let n = 0; n < batchSize && index < timestamps.length; n++, index++) {
+      let position = 0;
+      while (position < stride) {
+        if (offset === chunk.length) {
+          const read = await reader.read();
+          if (read.done) throw new Error('Decoded video ended at frame ' + index);
+          chunk = read.value;
+          offset = 0;
+        }
+        const length = Math.min(chunk.length - offset, stride - position);
+        pixels.set(chunk.subarray(offset, offset + length), position);
+        position += length;
+        offset += length;
+      }
+      if (index % sampleStep !== 0) continue;
+      const timestamp = timestamps[index];
+      const frame = new VideoFrame(pixels, {
+        format: 'I420', codedWidth: width, codedHeight: height,
+        timestamp: Math.round(timestamp * 1e6),
+        colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false },
+      });
+      context.drawImage(frame, 0, 0);
+      frame.close();
+      // Preserve source time in the output while giving MediaPipe a strictly increasing clock.
+      inferenceMs = Math.max(Math.round(timestamp * 1000), inferenceMs + 1);
+      const result = mode === 'VIDEO' ? model.detectForVideo(canvas, inferenceMs) : model.detect(canvas);
+      rows.push(summarize(result, canvas, width, height, timestamp));
+    }
+    if (index === timestamps.length) {
+      if (offset !== chunk.length || !(await reader.read()).done) throw new Error('Unexpected extra decoded frames');
+      model.close();
+    }
+    return { rows, consumed: index - start };
+  };
+  window.nextBatch = next;
+};
+</script>

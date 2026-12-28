@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>視線を試す · 視線追跡ラボ</title>
+    <link rel="stylesheet" href="/src/live.css">
+  </head>
+  <body>
+    <main id="setup">
+      <h1>視線を試す</h1>
+      <p>点を見て合わせたあと、見ている場所が光ります。映像はこのブラウザの中だけで処理し、保存しません。</p>
+      <video id="preview" muted playsinline hidden></video>
+      <p id="status" role="status">顔が正面から映る位置に座ってください。</p>
+      <label>合わせ方
+        <select id="calibration" autocomplete="off">
+          <option value="still" selected>静止9点（約20秒）</option>
+          <option value="moving">静止5点＋頭を動かしながら9点（約22秒）</option>
+        </select>
+      </label>
+      <div class="actions">
+        <button id="camera">カメラを確認</button>
+        <button id="begin" disabled>始める</button>
+        <a href="/">収録画面へ</a>
+      </div>
+    </main>
+    <section id="stage" hidden>
+      <div id="cells" aria-hidden="true"></div>
+      <div id="gaze" hidden></div>
+      <div id="dot" hidden></div>
+      <div id="message" role="status"></div>
+      <div id="keys" hidden><kbd>T</kbd> 精度を測る（約22秒） · <kbd>C</kbd> 合わせ直す · <kbd>M</kbd> 方式を切り替え · <kbd>Esc</kbd> 終了<span id="method"></span></div>
+    </section>
+    <script type="module" src="/src/live.js"></script>
+  </body>
+</html>
