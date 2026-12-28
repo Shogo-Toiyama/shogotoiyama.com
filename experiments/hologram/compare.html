@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>写真と見比べる</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="tracker">
+      <header>
+        <strong>写真と見比べる</strong>
+        <select id="version" aria-label="モデル"></select>
+        <span id="status" role="status">読み込み中…</span>
+        <a href="/" style="margin-left: auto">← ホログラム</a>
+      </header>
+      <div class="view" id="stage"></div>
+      <footer>
+        <label>写真<input id="mix" type="range" min="0" max="1" step="0.01" value="0.5" style="flex: 1" aria-label="写真とモデルの混ぜ具合" />モデル</label>
+        <div class="row">
+          <button id="blink" aria-pressed="false">交互に切り替える</button>
+          <button id="look" aria-pressed="false">ホログラムで見る</button>
+        </div>
+      </footer>
+    </div>
+    <script type="module" src="/src/compare.ts"></script>
+  </body>
+</html>

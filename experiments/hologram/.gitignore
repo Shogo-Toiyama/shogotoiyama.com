@@ -1,0 +1,9 @@
+# Fetched by `npm run setup`.
+public/
+# Personal: photos, scans and recorded motions stay on this machine.
+private/
+motions/
+# Python for the avatar build, and what it downloads and makes.
+.venv/
+avatar/cache/
+__pycache__/

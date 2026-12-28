@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ボディトラッキング</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="tracker">
+      <header>
+        <strong>ボディトラッキング</strong>
+        <label class="file">動画を選ぶ<input id="file" type="file" accept="video/*" /></label>
+        <button id="camera">カメラで試す</button>
+        <span id="status" role="status">準備中…</span>
+        <a href="/" style="margin-left: auto">← ホログラム</a>
+      </header>
+      <div class="views">
+        <div class="view" id="source">
+          <video id="video" muted playsinline></video>
+          <canvas id="overlay"></canvas>
+          <p class="hint" id="hint">全身が映った動画をここにドロップ<br />映像はこのMacの中だけで処理します</p>
+        </div>
+        <div class="view" id="stage" aria-label="骨格の動きを移した仮の人体"></div>
+      </div>
+      <footer>
+        <input id="scrub" type="range" min="0" max="0" step="1" value="0" disabled aria-label="再生位置" />
+        <div class="row">
+          <button id="play" disabled>再生</button>
+          <button id="from" disabled>ここから</button>
+          <button id="to" disabled>ここまで</button>
+          <span id="range"></span>
+          <label>なめらかさ<input id="smoothing" type="range" min="0" max="6" step="0.5" value="2" /></label>
+          <label><input id="loop" type="checkbox" />ループ（待機用）</label>
+          <label>名前<input id="name" type="text" maxlength="40" placeholder="待機、手を振る…" /></label>
+          <button id="save" disabled>ホログラムに保存</button>
+        </div>
+        <p id="report"></p>
+      </footer>
+    </div>
+    <script type="module" src="/src/tracker.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ホログラムのテスト</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main id="scene" aria-label="クリスタルの台座から投影された人物のホログラム"></main>
+    <aside id="panel">
+      <nav><strong>ホログラム</strong> <a href="/tracker.html">トラッキング →</a></nav>
+      <section>
+        <h2>アクション</h2>
+        <div id="actions"></div>
+        <button id="closeup" class="wide" aria-pressed="false">顔に寄る</button>
+        <button id="replay" class="wide">登場シーンを再生</button>
+      </section>
+      <section>
+        <h2>モデル</h2>
+        <select id="model">
+          <option value="michelle">仮の人体A（服と顔つき）</option>
+          <option value="xbot">仮の人体B（マネキン）</option>
+        </select>
+        <label class="wide file">自分のGLBを読み込む<input id="glb" type="file" accept=".glb" /></label>
+      </section>
+      <section>
+        <h2>見た目</h2>
+        <label>色<select id="palette"></select></label>
+        <label>背景<select id="backdrop"><option value="0">夜空</option><option value="1">夕焼け雲</option></select></label>
+        <div id="sliders"></div>
+      </section>
+      <p id="message" role="status"></p>
+      <p id="stats"></p>
+    </aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
