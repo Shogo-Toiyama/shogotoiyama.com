@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# Made by `npm run avatar` from a private scan. This repository is public: keep it out.
+public/models/

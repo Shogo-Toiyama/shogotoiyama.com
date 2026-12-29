@@ -1,0 +1,70 @@
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { background: #0b0d18; color: #f2f4fa; font: 14px/1.5 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+#scene { position: fixed; inset: 0; cursor: pointer; }
+#scene canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#white { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity 1.2s ease-out; }
+#white.on { opacity: 1; transition-duration: 0s; }
+
+h1, #where, #hint { margin: 0; pointer-events: none; text-shadow: 0 0 12px rgb(10 12 28 / 0.55), 0 1px 2px rgb(10 12 28 / 0.5); }
+h1 { position: fixed; top: max(20px, env(safe-area-inset-top)); left: 24px; font-size: 17px; font-weight: 600; }
+#hint { position: fixed; left: 50%; bottom: max(36px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100% - 48px); text-align: center; font-size: 16px; }
+.arrived #hint { padding: 5px 16px; border-radius: 99px; background: rgb(16 19 38 / 0.72); font-size: 14px; }
+
+button, summary { font: inherit; color: inherit; background: rgb(16 19 38 / 0.62); border: 1px solid rgb(190 205 255 / 0.22); border-radius: 6px; padding: 4px 11px; cursor: pointer; }
+button:hover, summary:hover { background: rgb(52 60 104 / 0.8); }
+:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* The opening has its own words in the scene. */
+body:not(.arrived) h1 { opacity: 0; }
+body:not(.arrived) #hint { top: max(24px, env(safe-area-inset-top)); right: 28px; bottom: auto; left: auto; transform: none; font-weight: 600; }
+
+#where { position: fixed; top: 46px; left: 24px; }
+#round { position: fixed; top: 76px; left: 24px; }
+#stops { position: fixed; right: 20px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 3px; max-height: calc(100% - 24px); }
+#stops button { min-width: 52px; padding: 2px 8px; font-variant-numeric: tabular-nums; }
+#stops button[aria-current] { background: #ffb26b; border-color: #ffb26b; color: #1a1206; }
+#about { position: fixed; left: 24px; bottom: max(24px, env(safe-area-inset-bottom)); }
+#about summary { list-style: none; width: max-content; }
+#about summary::-webkit-details-marker { display: none; }
+#about div { position: absolute; bottom: calc(100% + 8px); left: 0; width: 300px; max-width: calc(100vw - 48px); padding: 14px 16px; background: rgb(16 19 38 / 0.92); border: 1px solid rgb(190 205 255 / 0.22); border-radius: 8px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+dt { font-weight: 600; }
+dd { margin: 0; }
+#about p { margin: 12px 0 0; font-size: 13px; color: #c3cae2; }
+#aim { position: fixed; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgb(0 0 0 / 0.45); pointer-events: none; display: none; }
+.playing #aim { display: block; }
+
+@media (pointer: coarse) {
+  .keys { display: none; }
+  #about p { margin: 0; }
+  #stops button { min-width: 46px; min-height: 30px; padding: 0 6px; }
+}
+@media (max-width: 640px) {
+  #hint { bottom: max(76px, env(safe-area-inset-bottom)); font-size: 15px; }
+  body:not(.arrived) #hint { inset: auto auto max(36px, env(safe-area-inset-bottom)) 20px; }
+  #stops { right: 10px; }
+}
+@media (max-height: 480px) {
+  #stops { flex-flow: column wrap-reverse; max-height: calc(100% - 16px); height: 260px; }
+}
+
+/* Until the scene is ready. Only opacity and transform move: those run on while the page is busy. */
+@font-face { font-family: 'Jost Loading'; src: url(data:font/woff;base64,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) format('woff'); }
+.loading #hint { opacity: 0; }
+#veil { position: fixed; inset: 0; overflow: hidden; pointer-events: none; container-type: size; }
+#veil > * { position: absolute; margin: 0; }
+/* Dark with a round opening in the middle, which page.ts makes wider. */
+#dark { left: calc(50cqw - 100cqmax); top: calc(50cqh - 100cqmax); width: 200cqmax; height: 200cqmax; background: radial-gradient(circle, transparent 3cqmax, #0d0b16 9cqmax); transition: transform 0.7s ease-out; will-change: transform; }
+#loading { left: 0; right: 0; bottom: 15cqh; text-align: center; font: 400 clamp(12px, 1.75cqh, 18px)/1 'Jost Loading', sans-serif; letter-spacing: 0.16em; color: rgb(246 236 228 / 0.72); will-change: opacity; }
+/* Loading. Loading.. Loading... Loading: a dot more every 0.3 seconds, each coming out softly. */
+#loading i { font-style: normal; opacity: 0; animation: first 1.2s ease-in-out infinite; }
+#loading i:nth-of-type(2) { animation-name: second; }
+#loading i:nth-of-type(3) { animation-name: third; }
+@keyframes first { 0% { opacity: 0; } 22%, 74% { opacity: 1; } 96%, 100% { opacity: 0; } }
+@keyframes second { 0%, 25% { opacity: 0; } 47%, 74% { opacity: 1; } 96%, 100% { opacity: 0; } }
+@keyframes third { 0%, 50% { opacity: 0; } 72%, 76% { opacity: 1; } 96%, 100% { opacity: 0; } }
+/* The view follows it down. */
+#meteor { left: 56cqw; top: 0; width: 3px; height: 34cqh; border-radius: 3px; background: linear-gradient(transparent, rgb(255 222 196 / 0.55) 70%, #fff); opacity: 0; }
+@media (prefers-reduced-motion: reduce) { #dark { transition: none; } }

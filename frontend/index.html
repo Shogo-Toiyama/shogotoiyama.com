@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Shogo Toiyama</title>
+    <meta name="description" content="The portfolio of Shogo Toiyama: through the clouds, to a tower of projects." />
+    <meta name="theme-color" content="#0b0d18" />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body class="loading">
+    <main id="scene" aria-label="A valley of clouds at sunset. A flight through a rift in space leads to a tower whose floors are projects."></main>
+    <h1>Shogo Toiyama</h1>
+    <p id="hint" role="status">Loading…</p>
+    <div id="controls" hidden>
+      <p id="where" role="status"></p>
+      <button id="round" type="button" hidden></button>
+      <nav id="stops" aria-label="Floors"></nav>
+      <details id="about">
+        <summary>Help</summary>
+        <div>
+          <dl class="keys">
+            <dt>Mouse</dt><dd>Look around</dd>
+            <dt>Click</dt><dd>Go to the floor you point at</dd>
+            <dt>↑ ↓</dt><dd>Next floor up or down</dd>
+            <dt>← →</dt><dd>Other side of the tower</dd>
+            <dt>W A S D</dt><dd>Walk (hold E to run)</dd>
+            <dt>Space</dt><dd>Jump, twice to fly</dd>
+            <dt>F</dt><dd>Fly or land</dd>
+            <dt>Esc</dt><dd>Free the cursor</dd>
+          </dl>
+          <p>The hologram was made from a scan taken with Polycam.</p>
+        </div>
+      </details>
+    </div>
+    <div id="aim" aria-hidden="true"></div>
+    <div id="white" aria-hidden="true"></div>
+    <!-- Until everything is ready: the dark, in which more and more of the stars behind it come out. -->
+    <div id="veil" aria-hidden="true">
+      <div id="dark"></div>
+      <p id="loading">Loading<i>.</i><i>.</i><i>.</i></p>
+      <div id="meteor"></div>
+    </div>
+    <noscript>This site is a 3D world and needs JavaScript.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
