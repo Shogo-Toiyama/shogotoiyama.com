@@ -61,7 +61,7 @@ export function eyePatch(source, points, eye, width, height) {
   return grey;
 }
 
-// Input of the gaze model: iris position, lid openness and head pose, plus both eye images.
+// Input of the gaze models: iris position, lid openness and head pose, plus both eye images.
 export function gazeSample(result, source, width, height) {
   const points = result.faceLandmarks[0];
   const matrix = result.facialTransformationMatrixes[0]?.data;
@@ -78,5 +78,7 @@ export function gazeSample(result, source, width, height) {
       matrix[12], matrix[13], matrix[14],
     ],
     patches: eyes.map((eye) => eyePatch(source, points, eye, width, height)),
+    rotation: [0, 1, 2, 4, 5, 6, 8, 9, 10].map((i) => matrix[i]),
+    aspect: height / width,
   };
 }

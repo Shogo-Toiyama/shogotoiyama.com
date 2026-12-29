@@ -102,7 +102,7 @@ export function createRandomProtocol() {
   ];
 }
 
-const headMovements = [
+export const headMovements = [
   ['yaw', '首をゆっくり左右に振りながら見る', '片道2〜3秒で、左右に少しずつ向きを変え続ける'],
   ['slide', '体ごと左右にゆれながら見る', '片道2〜3秒で、椅子の上で左右に重心を移し続ける'],
   ['pitch', '首をゆっくり上下に振りながら見る', '片道2〜3秒で、小さくうなずき続ける'],

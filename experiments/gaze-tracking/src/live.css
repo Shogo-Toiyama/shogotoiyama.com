@@ -11,7 +11,8 @@ p { color: #c4d4cf; }
 button { padding: 9px 16px; border: 0; border-radius: 7px; background: #a8ebca; color: #132b22; font: inherit;
   font-weight: 650; cursor: pointer; }
 button:disabled { opacity: .45; cursor: default; }
-select { margin-left: 8px; padding: 8px 10px; border: 1px solid #334740; border-radius: 7px; background: #0d1614;
+label { display: flex; align-items: center; min-width: 0; }
+select { min-width: 0; margin-left: 8px; padding: 8px 10px; border: 1px solid #334740; border-radius: 7px; background: #0d1614;
   color: inherit; font: inherit; }
 a { color: #a8ebca; }
 #stage { position: fixed; inset: 0; overflow: hidden; background: #0d1614; cursor: none; }
@@ -25,8 +26,44 @@ a { color: #a8ebca; }
 #message { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px;
   text-align: center; font-size: clamp(20px, 2.4vw, 42px); font-weight: 700; pointer-events: none; }
 #message small { color: #a7bcb5; font-size: .55em; font-weight: 500; }
+#head { width: 84px; height: 108px; margin-bottom: 18px; border-radius: 48% 48% 46% 46%; background: #a8ebca;
+  display: flex; justify-content: center; gap: 20px; padding-top: 40px;
+  animation: 2.5s ease-in-out infinite alternate; }
+#head::before, #head::after { content: ''; width: 11px; height: 11px; border-radius: 50%; background: #132b22; }
+#head.yaw { animation-name: yaw; }
+#head.pitch { animation-name: pitch; }
+#head.slide { animation-name: slide; }
+#head.depth { animation-name: depth; }
+@keyframes yaw { from { transform: perspective(260px) rotateY(-32deg); } to { transform: perspective(260px) rotateY(32deg); } }
+@keyframes pitch { from { transform: perspective(260px) rotateX(-28deg); } to { transform: perspective(260px) rotateX(28deg); } }
+@keyframes slide { from { transform: translateX(-70px); } to { transform: translateX(70px); } }
+@keyframes depth { from { transform: scale(.75); } to { transform: scale(1.2); } }
+/* Faces of about life size: where the head should go, and where it is. */
+#guide i { position: absolute; left: 50%; top: 50%; width: 30vh; height: 40vh; margin: -20vh 0 0 -15vh;
+  border-radius: 48% 48% 46% 46%; }
+#guide i::before { content: ''; position: absolute; inset: 40% 27% auto; height: 1.8vh;
+  background: radial-gradient(circle closest-side, currentColor 90%, #0000) left / 1.8vh 100% no-repeat,
+    radial-gradient(circle closest-side, currentColor 90%, #0000) right / 1.8vh 100% no-repeat; }
+#place { border: 3px dashed; color: #a8ebca88; background: #a8ebca14; }
+#face { border: 3px solid; color: #e4efeb66; }
+#guide.reached #place { color: #7ce2aa; background: #7ce2aa33; border-style: solid; }
+/* The instruction stays clear of the faces. */
+#message.top { align-content: start; padding-top: 5vh; }
 #message table { border-collapse: collapse; font-size: .62em; font-weight: 500; background: #182321; }
 #message :is(th, td) { padding: 8px 18px; border: 1px solid #334740; text-align: right; }
 #message th:first-child { text-align: left; }
+#typing { position: absolute; inset: 0 12px 46px; }
+#typing p { height: 16%; display: flex; align-items: center; justify-content: flex-end; overflow: hidden; color: #e4efeb;
+  font-size: 7vh; line-height: 1; white-space: pre; }
+/* Long text runs out on the left, so that the last letter stays visible. */
+#typed { flex: none; min-width: 100%; padding-left: 16px; }
+#typed::after { content: ''; display: inline-block; width: 3px; height: 1em; margin-left: 4px; background: #7ce2aa;
+  vertical-align: -.12em; }
+#keyboard { position: absolute; inset: 16% 0 0; }
+#keyboard b { position: absolute; display: grid; place-items: center; border: 4px solid #0d1614; border-radius: 18px;
+  background: #182321; color: #a7bcb5; font-weight: 600; overflow: hidden; white-space: nowrap;
+  transition: left .16s ease-out, top .16s ease-out, width .16s ease-out, height .16s ease-out, font-size .16s ease-out,
+    background .1s; }
+#keyboard b.on { background: #1f4a3a; color: #d9ffdf; }
 #keys { position: absolute; bottom: 14px; width: 100%; text-align: center; color: #8ba39b; font-size: 14px; }
 #method { margin-left: 1.5em; color: #a8ebca; }

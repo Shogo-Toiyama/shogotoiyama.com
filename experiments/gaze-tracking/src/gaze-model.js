@@ -12,6 +12,8 @@ export function averageSamples(samples) {
     features: samples[0].features.map((_, i) => median(samples.map((sample) => sample.features[i]))),
     patches: samples[0].patches.map((patch, eye) => Float64Array.from(patch, (_, i) =>
       samples.reduce((sum, sample) => sum + sample.patches[eye][i], 0) / samples.length)),
+    rotation: samples[0].rotation.map((_, i) => median(samples.map((sample) => sample.rotation[i]))),
+    aspect: samples[0].aspect,
   };
 }
 
@@ -29,12 +31,15 @@ function shrinkAndNormalise(patch, { width, height, factor }) {
   return small.map((value) => (value - mean) / deviation);
 }
 
+export function imageComponents(model, patches) {
+  const image = patches.flatMap((patch) => [...shrinkAndNormalise(patch, model.patch)]);
+  return model.components.map((component) => component.reduce(
+    (sum, weight, i) => sum + weight * (image[i] - model.imageMean[i]), 0) / model.imageScale);
+}
+
 function encode(model, { features, patches }) {
   const landmarks = features.map((value, i) => (value - model.featureMean[i]) / model.featureScale[i]);
-  const image = patches.flatMap((patch) => [...shrinkAndNormalise(patch, model.patch)]);
-  const components = model.components.map((component) => component.reduce(
-    (sum, weight, i) => sum + weight * (image[i] - model.imageMean[i]), 0) / model.imageScale);
-  return [...landmarks, ...components];
+  return [...landmarks, ...imageComponents(model, patches)];
 }
 
 function kernel({ linear, bias, amplitude, length }, a, b) {
@@ -92,20 +97,28 @@ export function prepareModel(model) {
   return factors.get(model);
 }
 
-// Calibration points are { sample, x, y } with x and y as fractions of the screen.
-// Each one counts as much as `calibrationWeight` training points.
-export function createEstimator(model, calibration = [], calibrationWeight = 3) {
-  const inputs = [...model.inputs, ...calibration.map(({ sample }) => encode(model, sample))];
-  const targets = [...model.targets, ...calibration.map(({ x, y }) => [x, y])];
+// Maps an encoded input to the two target values. The extra points join the training points,
+// and each one counts as much as `weight` of them.
+export function createRegression(model, extraInputs = [], extraTargets = [], weight = 1) {
+  const inputs = [...model.inputs, ...extraInputs];
+  const targets = [...model.targets, ...extraTargets];
   const lower = factorise(inputs.length, (i, j) => kernel(model.kernel, inputs[i], inputs[j])
-    + (i === j ? model.kernel.noise / calibrationWeight : 0), prepareModel(model));
+    + (i === j ? model.kernel.noise / weight : 0), prepareModel(model));
   const weights = solve(lower, [0, 1].map((axis) =>
     targets.map((target) => (target[axis] - model.targetMean[axis]) / model.targetScale[axis])));
-  return (sample) => {
-    const input = encode(model, sample);
+  return (input) => {
     const similarity = inputs.map((other) => kernel(model.kernel, input, other));
-    const [x, y] = weights.map((weight, axis) => model.targetMean[axis] + model.targetScale[axis]
-      * similarity.reduce((sum, value, i) => sum + value * weight[i], 0));
+    return weights.map((values, axis) => model.targetMean[axis] + model.targetScale[axis]
+      * similarity.reduce((sum, value, i) => sum + value * values[i], 0));
+  };
+}
+
+// Calibration points are { sample, x, y } with x and y as fractions of the screen.
+export function createEstimator(model, calibration = [], calibrationWeight = 3) {
+  const regression = createRegression(model, calibration.map(({ sample }) => encode(model, sample)),
+    calibration.map(({ x, y }) => [x, y]), calibrationWeight);
+  return (sample) => {
+    const [x, y] = regression(encode(model, sample));
     return { x, y };
   };
 }

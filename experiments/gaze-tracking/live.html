@@ -1,35 +1,42 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>視線を試す · 視線追跡ラボ</title>
+    <title>Try Gaze Tracking · Gaze Tracking Lab</title>
     <link rel="stylesheet" href="/src/live.css">
   </head>
   <body>
     <main id="setup">
-      <h1>視線を試す</h1>
-      <p>点を見て合わせたあと、見ている場所が光ります。映像はこのブラウザの中だけで処理し、保存しません。</p>
+      <h1>Try Gaze Tracking</h1>
+      <p>Look at a few dots to calibrate, and the spot you’re looking at will light up. Video is processed entirely in this browser and never saved.</p>
       <video id="preview" muted playsinline hidden></video>
-      <p id="status" role="status">顔が正面から映る位置に座ってください。</p>
-      <label>合わせ方
+      <p id="status" role="status">Sit so that your face is centered and facing the camera.</p>
+      <label>Calibration
         <select id="calibration" autocomplete="off">
-          <option value="still" selected>静止9点（約20秒）</option>
-          <option value="moving">静止5点＋頭を動かしながら9点（約22秒）</option>
+          <option value="positions" selected>5 dots sitting still + 8 in different head positions (about 30 s)</option>
+          <option value="still">9 dots sitting still (about 20 s)</option>
+          <option value="moving">5 dots sitting still + 9 while moving your head (about 22 s)</option>
+          <option value="thorough">Thorough: 13 dots sitting still + 4 × 9 while moving (about 2 min)</option>
         </select>
       </label>
       <div class="actions">
-        <button id="camera">カメラを確認</button>
-        <button id="begin" disabled>始める</button>
-        <a href="/">収録画面へ</a>
+        <button id="camera">Check camera</button>
+        <button id="begin" disabled>Start</button>
+        <a href="/">Go to recording page</a>
       </div>
     </main>
     <section id="stage" hidden>
       <div id="cells" aria-hidden="true"></div>
+      <div id="typing" hidden>
+        <p><span id="typed"></span></p>
+        <div id="keyboard"></div>
+      </div>
       <div id="gaze" hidden></div>
       <div id="dot" hidden></div>
+      <div id="guide" aria-hidden="true" hidden><i id="place"></i><i id="face"></i></div>
       <div id="message" role="status"></div>
-      <div id="keys" hidden><kbd>T</kbd> 精度を測る（約22秒） · <kbd>C</kbd> 合わせ直す · <kbd>M</kbd> 方式を切り替え · <kbd>Esc</kbd> 終了<span id="method"></span></div>
+      <div id="keys" hidden><kbd>K</kbd> Keyboard · <kbd>T</kbd> Test accuracy (about 22 s) · <kbd>R</kbd> Fix drift (about 7 s) · <kbd>C</kbd> Recalibrate · <kbd>M</kbd> Switch method · <kbd>Esc</kbd> Exit<span id="method"></span></div>
     </section>
     <script type="module" src="/src/live.js"></script>
   </body>

@@ -26,13 +26,15 @@ http://localhost:5341/ をPCブラウザで開きます。初回は npm パッ�
 
 ## 視線を試す
 
-http://localhost:5341/live.html で、点を約20秒見て合わせたあと、見ている場所を12 × 8のマスで表示します。合わせ方は始める前に選びます。「静止9点」が標準です。「静止5点＋頭を動かしながら9点」は少し難しい代わりに、初めての場所で頭が動いたときのずれが減ります。開発サーバー専用で、`npm run build` には含まれません。
+http://localhost:5341/live.html で、点を約30秒見て合わせたあと、見ている場所を12 × 8のマスで表示します。合わせ方は始める前に選びます。画面の文字は英語です。標準は「5 dots sitting still + 8 in different head positions」です。そのあと、画面の点線の顔に自分の顔の輪郭を重ねるように、頭を左右12cm・上下5cmほどずらし、2点ずつ見ます。重なると自動で点が出ます。難しいときは、時間がたつと判定がゆるくなり、スペースキーでも進めます。いろいろな位置で合わせるので、あとで頭が動いてもずれにくくなります。「9 dots sitting still」は短い代わりに、頭の動きに弱くなります。「5 dots sitting still + 9 while moving your head」は少し難しい代わりに、初めての場所で頭が動いたときのずれが減ります。「Thorough」は約2分かかり、初めての人や場所に向いています。静止13点のあと、首の左右・体の左右・首の上下・前後の順に、動きながら9点ずつ見ます。各段階はスペースキーで始めるので、間で休めます。開発サーバー専用で、`npm run build` には含まれません。
 
-- `T`：ランダムな12点で誤差を測り、「学習データ＋合わせ」「合わせだけ」「学習データだけ」を比べます。
+- `T`：ランダムな12点で誤差を測り、「Angle + setup correction」「Trained model + calibration」「Calibration only」「Trained model only」を比べます。
+- `R`：3点を見て、姿勢が変わって出たずれを直します（約7秒）。打った文字は残ります。`T` の「Vertical bias」が大きいときに使います。
 - `C`：合わせ直します。座り直したあとや、部屋を変えたあとに使います。
+- `K`：キーボードに切り替えます。見ているキーとその周りが大きくなり、両目で瞬きすると（約0.1秒から）そのキーを打ちます。打つと音が鳴ります。無意識の瞬きでも打ちます。文字はキーボードを開くたびに消えます。上の文字欄を見ている間は何も打たないので、目を休められます。
 - `M`：表示に使う方式を切り替えます。`Esc`：終了してカメラを止めます。
 
-学習済みモデル `analysis/results/gaze-model.json` は、ランダム点・ずれの実験・頭を動かす収録から次の手順で作ります。目の画像から作った本人のデータを含むため、gitとビルドには含めません。Pythonには numpy と scikit-learn が必要です。
+学習済みモデル `analysis/results/gaze-model.json` は、ランダム点・ずれの実験・頭を動かす収録から次の手順で作ります。目の画像から作った2人分のデータを含むため、gitとビルドには含めません。Pythonには numpy と scikit-learn が必要です。
 
 ```sh
 RANDOM_POINTS=gaze-2026-12-28T04-41-22-798Z
@@ -41,11 +43,30 @@ MOVING=gaze-2026-12-28T02-22-40-715Z
 ROOM=gaze-2026-12-28T09-07-24-172Z
 KITCHEN=gaze-2026-12-28T09-25-29-132Z
 BED=gaze-2026-12-28T09-49-27-927Z
-for key in $RANDOM_POINTS $CLICKS $MOVING $ROOM $KITCHEN $BED; do
+SECOND_PERSON=gaze-2026-12-29T00-19-08-827Z  # ランダム点、眼鏡あり
+for key in $RANDOM_POINTS $CLICKS $MOVING $ROOM $KITCHEN $BED $SECOND_PERSON; do
   for part in 1 2 3 4; do node analysis/extract.mjs records/$key.webm VIDEO 2 $part/4 & done; wait
 done
-python analysis/train.py $RANDOM_POINTS $CLICKS $MOVING $ROOM:1,2,3,4,5 $KITCHEN:1,2,3,4,5 $BED:1,2,3,4,5
+python analysis/train.py $RANDOM_POINTS $CLICKS $MOVING $ROOM:1,2,3,4,5 $KITCHEN:1,2,3,4,5 $BED:1,2,3,4,5 $SECOND_PERSON
 ```
+
+### 角度のモデル
+
+標準の「Angle + setup correction」は、`analysis/results/angle-model.json` を使います（gitとビルドには含めません）。
+
+1. モデルは、目の画像と頭の向きから、カメラの方向に対する視線の角度を返します。画面の情報は持ちません。
+2. 合わせた点から、画面の大きさ、カメラの位置・傾き・画角、その人の目のずれを推定します。
+3. 目の位置から視線を伸ばし、画面とぶつかる点を計算します。最後に、合わせた点をその人の目の癖の補正にも使います。
+
+「Trained model + calibration」は画面上の位置を直接返すので、学習したPCと違う画面やカメラに弱くなります。
+
+学習に使った画面の、ページが表示される部分の大きさと、カメラからその上端までの距離（cm）を指定します。上の手順の変数と抽出結果をそのまま使います。Pythonには scipy も必要です。
+
+```sh
+python analysis/train_angle.py --screen 32.66x20.5 --camera-gap 1.3 $RANDOM_POINTS $CLICKS $MOVING $ROOM:1,2,3,4,5 $KITCHEN:1,2,3,4,5 $BED:1,2,3,4,5 $SECOND_PERSON
+```
+
+幾何の計算は `analysis/train_angle.py` と `src/angle-model.js` の両方にあります。片方を変えるときは、もう片方も合わせてください。
 
 ## 頭を動かしながら収録
 
