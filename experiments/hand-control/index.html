@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hand Control Lab</title>
+    <link rel="stylesheet" href="/src/style.css">
+  </head>
+  <body>
+    <main id="setup">
+      <h1>Hand Control</h1>
+      <p>Pinch your thumb and index finger to click and drag. Video is processed entirely in this browser and never saved.</p>
+      <button id="start">Start camera</button>
+      <p id="status" role="status">Rest your elbows on the desk, with your hands facing the camera.</p>
+    </main>
+    <section id="stage" hidden>
+      <video id="video" muted playsinline></video>
+      <div id="tiles"></div>
+      <canvas id="cube" hidden></canvas>
+      <canvas id="overlay"></canvas>
+      <div id="score" role="status"></div>
+      <div id="record" role="status" hidden></div>
+      <aside id="panel">
+        <p id="stats"></p>
+        <div class="hand"><span></span><meter min="0" max="1"></meter><output></output></div>
+        <div class="hand"><span></span><meter min="0" max="1"></meter><output></output></div>
+        <label>Close below <input id="close" type="range" min="0.05" max="0.5" step="0.01" value="0.22"><output></output></label>
+        <label>Open above <input id="open" type="range" min="0.1" max="0.6" step="0.01" value="0.32"><output></output></label>
+        <label>Depth turn <input id="depth" type="range" min="0" max="3" step="0.1" value="1"><output></output></label>
+        <label>Wrist twist <input id="twist" type="range" min="0" max="3" step="0.1" value="1"><output></output></label>
+        <label><input id="camera" type="checkbox" checked> Show camera</label>
+        <p><kbd>1</kbd> Click · <kbd>2</kbd> Drag · <kbd>3</kbd> Scale and turn</p>
+        <p><kbd>R</kbd> Reset score · <kbd>S</kbd> Record a test (40 s) · <kbd>Esc</kbd> Stop</p>
+      </aside>
+    </section>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
