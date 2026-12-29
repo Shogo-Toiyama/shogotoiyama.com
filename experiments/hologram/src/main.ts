@@ -144,6 +144,11 @@ for (const [label, uniform, max] of [
 
 // Closing in on the face: the button goes all the way, the wheel (or a pinch on a trackpad) anywhere between.
 const near = { goal: 0, now: 0 };
+/** 0: the view narrows from where the camera stands. 1: the camera itself walks up. */
+const walkUp = { goal: 0, now: 0 };
+const lens = $<HTMLSelectElement>('#lens');
+lens.value = '0';
+lens.addEventListener('change', () => (walkUp.goal = Number(lens.value)));
 const closeup = $<HTMLButtonElement>('#closeup');
 function closeIn(goal: number) {
   near.goal = MathUtils.clamp(goal, 0, 1);
@@ -240,7 +245,7 @@ function step(delta: number) {
   // On a phone the panel takes the bottom of the screen, so the body stands higher.
   const phone = innerWidth <= 640;
   aim.set(0, phone ? 0.2 : 0.86, 0);
-  // The camera stays where it is and only its view narrows: from nearer by the face would change shape.
+  // From nearer by the face changes shape, so by default the camera stays and only its view narrows.
   near.now = calm ? near.goal : MathUtils.damp(near.now, near.goal, 4, delta);
   const head = avatar?.retargeter?.bone('Head');
   if (head) face.lerp(head.getWorldPosition(new Vector3()).add(new Vector3(0, 0.06, 0)), 1 - Math.exp(-8 * delta));
@@ -250,7 +255,11 @@ function step(delta: number) {
   // How far the aim has to move for the face to glide in evenly as the view narrows.
   const share = (full - tall) / (full - tight);
   aim.lerp(phone ? new Vector3(face.x, face.y - 0.17 * tight, face.z) : face, share);
-  camera.fov = MathUtils.radToDeg(2 * Math.atan(tall / 2 / back));
+  // Either way the face is as large, and seen from the same angle.
+  walkUp.now = calm ? walkUp.goal : MathUtils.damp(walkUp.now, walkUp.goal, 4, delta);
+  const closer = (tall / full) ** walkUp.now;
+  camera.position.sub(aim).multiplyScalar(closer).add(aim);
+  camera.fov = MathUtils.radToDeg(2 * Math.atan(tall / 2 / (back * closer)));
   camera.lookAt(aim);
   camera.updateProjectionMatrix();
 }

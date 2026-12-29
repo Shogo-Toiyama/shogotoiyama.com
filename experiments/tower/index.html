@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>タワーのテスト</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main id="scene" aria-label="大地から雲までそびえる八角形のタワーと、その周りを上下するデッキ"></main>
+    <div id="aim" aria-hidden="true"></div>
+    <p id="start">画面をクリックして操作　・　Esc でメニュー</p>
+    <aside id="panel">
+      <strong id="where" role="status"></strong>
+      <section>
+        <h2>行き先</h2>
+        <div id="stops" class="buttons"></div>
+      </section>
+      <section>
+        <h2>動き</h2>
+        <div id="acts" class="buttons"></div>
+        <label>ゆっくり再生（1/4）<input id="slow" type="checkbox" /></label>
+      </section>
+      <section>
+        <h2>見る場所</h2>
+        <div id="views" class="buttons"></div>
+      </section>
+      <section>
+        <h2>見た目の調整</h2>
+        <div id="sliders"></div>
+        <button id="reset">最初の設定に戻す</button>
+      </section>
+      <p>画面をクリック：操作を始める<br />Esc：カーソルとメニューを出す<br />マウス：見回す<br />クリック：照準を合わせた階や地図の階へ<br />↑ ↓：上下の階へ<br />← →（R）：塔の裏側へ回る<br />WASD：歩く / 飛ぶ（E を押しながらで速く）<br />スペース：ジャンプ　2回続けて：飛ぶ<br />飛んでいるとき　スペース：上がる　Shift：下がる（地面などに着くと着地）<br />O：もう一度開く<br />F：飛ぶ / その場で降りる</p>
+      <p id="stats"></p>
+    </aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
