@@ -66,11 +66,28 @@ async function open() {
   else begin();
 }
 
+/** For measuring, while developing: the parts, and whether to draw at every chance. */
+const site = { renderer, tower: null as TowerWorld | null, every: false };
+if (import.meta.env.DEV) Object.assign(window, { site });
+
+/** When the screen last changed, and when it was last drawn anew. */
 let last = performance.now();
+let drawn = last;
+/**
+ * Whether it is time to draw again: 30 times a second, and some 60, on faster screens too, while the visitor turns
+ * their head. Only then does their own hand tell them how smooth it ought to be.
+ */
+const due = (looking: boolean, now: number) => site.every || now - drawn > (looking ? 10.5 : 24.5);
 renderer.setAnimationLoop((now) => {
   const delta = Math.max(0, now - last) / 1000;
   last = now;
-  if (!flight) return tower!.draw(delta);
+  if (!flight) {
+    tower!.watch(delta);
+    if (!due(tower!.looking, now)) return;
+    tower!.draw((now - drawn) / 1000);
+    drawn = now;
+    return;
+  }
 
   if (tower && !lifting) {
     builtAt ||= now;
@@ -98,7 +115,10 @@ renderer.setAnimationLoop((now) => {
   }
   if (setOff && calm) fading += delta;
   // Building the tower makes for slow frames that say nothing about the clouds.
-  flight.draw(now, tower ? delta : 0);
+  flight.watch(tower ? delta : 0);
+  if (!due(false, now)) return;
+  flight.draw(now, tower ? (now - drawn) / 1000 : 0);
+  drawn = now;
   if (flight.written) page.invite();
   if (!flight.through && fading < 1) return;
 
@@ -118,8 +138,9 @@ try {
   // The last step is for the first smooth frames.
   const built = () => page.progress(Math.min(++ready, 7));
   tower = await createTower(renderer, { move: page.show, play: page.playing, stood: page.arrived, built });
+  flight?.ease(tower.eased);
   page.ready(tower);
 } catch (error) {
   page.failed(error);
 }
-if (import.meta.env.DEV) Object.assign(window, { site: { tower, renderer } });
+site.tower = tower;

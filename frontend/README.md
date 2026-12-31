@@ -33,5 +33,9 @@ npm run build      # dist/, static files for any host
 still works, with the crystals and their light but no body. A host that builds from git will not have it:
 build here and upload `dist/`.
 
+How often it draws: 30 times a second, and some 60 while the visitor turns their head (`looking` in
+`tower/index.ts`), never more on faster screens. While loading, the tower times one picture (`gauge`) and starts coarser on a slow
+computer. Set `site.every = true` in development to draw at every chance, for measuring.
+
 In development `window.site.tower.test` has what tests need: `skip(floor, back)`, `step(seconds)`, `state()`,
 and `at(seconds)`, which holds the fall at a moment.

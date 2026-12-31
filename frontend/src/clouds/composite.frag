@@ -379,9 +379,10 @@ void main() {
 
   vec3 riftColor = vec3(0.0);
   float riftCover = 0.0;
-  if (front.a > 0.004 && fromRift < riftReach) {
+  vec2 inRift = gl_FragCoord.xy - riftWindow.xy;
+  if (front.a > 0.004 && fromRift < riftReach && inRift == clamp(inRift, vec2(0.0), riftWindow.zw)) {
     for (int i = 0; i < 4; i++) {
-      vec4 rift = texelFetch(riftLayer, ivec2(gl_FragCoord.xy) * 2 + ivec2(i & 1, i >> 1), 0);
+      vec4 rift = texelFetch(riftLayer, ivec2(inRift) * 2 + ivec2(i & 1, i >> 1), 0);
       if (rift.a <= 0.0) continue;
       riftColor += rift.rgb * 0.25;
       riftCover += 0.25;

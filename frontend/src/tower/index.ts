@@ -1,14 +1,14 @@
-import { HalfFloatType, MathUtils, PCFShadowMap, PerspectiveCamera, PointLight, Raycaster, Scene, Vector2, Vector3, WebGLRenderTarget, type Object3D, type WebGLRenderer } from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { MathUtils, PCFShadowMap, PerspectiveCamera, PointLight, Raycaster, Scene, Vector2, Vector3, type Object3D, type WebGLRenderer } from 'three';
 import { air, setHaze, SUN } from './air';
 import { DONE, pose, type Pose, STOOD } from './arrival';
+import { Bloom } from './bloom';
 import { Clouds } from './clouds';
 import { Deck } from './deck';
 import { clamp01, DEFAULTS, ease, EYE, measure, type Settings } from './dims';
 import { FloorMesh, glow } from './detail';
 import { Hologram } from '../hologram';
 import { Floors, type Side } from './floors';
+import { BehindGlass } from './glass';
 import { FinishPass, ScenePass } from './lens';
 import { footing, type Space, Walker } from './body';
 import { Rays } from './rays';
@@ -63,12 +63,14 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
   const hearth = new PointLight(0xffb070, 0, 34, 0.9);
   scene.add(hearth);
 
-  const composer = new EffectComposer(renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false }));
   const picture = new ScenePass(scene, camera);
   const finish = new FinishPass();
-  composer.addPass(picture);
-  composer.addPass(new UnrealBloomPass(new Vector2(256, 256), 0.32, 0.6, 1));
-  composer.addPass(finish);
+  const bloom = new Bloom(new Vector2(256, 256), 0.32, 0.6, 1);
+  const paint = () => {
+    if (floors.glazed.length) behind.render(renderer, floors.glazed, floors.within);
+    const drawn = picture.render(renderer);
+    finish.render(renderer, drawn.texture, bloom.spill(renderer, drawn.texture));
+  };
   finish.uniforms.depth.value = picture.uniforms.depth.value;
   await breathe();
 
@@ -92,6 +94,7 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
   shards.root.position.x = spot;
   deck.root.add(shards.root);
   scene.add(world.root, floors.root, deck.root, smoke.mesh);
+  const behind = new BehindGlass(scene, camera, [...floors.behindGlass, world.root], around.far);
   await breathe();
   clouds.bake(renderer, d);
   around.measure(d);
@@ -555,6 +558,7 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
   /** Turns the view by as much as the mouse moved, at once. */
   function turnView(dx: number, dy: number) {
     const rate = 0.0022 * settings.turn;
+    looking = 0.4;
     look.yaw -= dx * rate;
     look.pitch = MathUtils.clamp(look.pitch - dy * rate, -1.5, 1.5);
     turnTo = null;
@@ -651,6 +655,9 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
   const QUALITY = [[1.5, 2, 96], [1.25, 2.5, 72], [1, 3, 56], [0.75, 3, 44]] as const;
   let quality = 0;
   let slowFor = 0;
+  /** Milliseconds a picture took at the finest, and how many are few enough. */
+  let gauged = 0;
+  const ENOUGH = 15;
 
   /** Steps the picture down when this computer cannot keep up with it for a while. Never back up, so it does not waver. */
   function watch(seconds: number) {
@@ -660,6 +667,29 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
     slowFor = 0;
     quality++;
     resize();
+  }
+
+  /**
+   * Finds the quality to begin with, by how long this computer takes for a picture. A frame lasts 16.7 ms, and a
+   * graphics card that is busy for all of it runs hot and has nothing left for the rest of the computer.
+   */
+  function gauge() {
+    const gl = renderer.getContext();
+    const pixel = new Uint8Array(4);
+    const time = () => {
+      const start = performance.now();
+      clouds.render(renderer, camera);
+      paint();
+      // Reading from it waits until it is there.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return performance.now() - start;
+    };
+    time();
+    gauged = Math.min(time(), time(), time());
+    const pixels = ([ratio]: (typeof QUALITY)[number]) => Math.min(devicePixelRatio, ratio) ** 2;
+    // A part of the work is the same for any size.
+    while (quality < QUALITY.length - 1 && gauged * (0.2 + 0.8 * (pixels(QUALITY[quality]) / pixels(QUALITY[0]))) > ENOUGH) quality++;
+    if (quality) resize();
   }
 
   /** The view's usual angle. An upright screen would see too little to the sides. */
@@ -675,8 +705,10 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
       renderer.setPixelRatio(pixels);
       renderer.setSize(innerWidth, innerHeight, false);
     }
-    composer.setPixelRatio(pixels);
-    composer.setSize(innerWidth, innerHeight);
+    const [width, height] = [Math.floor(innerWidth * pixels), Math.floor(innerHeight * pixels)];
+    picture.setSize(width, height);
+    bloom.setSize(width, height);
+    behind.setSize(width, height);
     camera.aspect = innerWidth / innerHeight;
     finish.uniforms.aspect.value = camera.aspect;
     camera.fov = lens();
@@ -711,7 +743,10 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
     });
     renderer.shadowMap.needsUpdate = true;
     clouds.render(renderer, camera);
-    composer.render(0);
+    // As if in motion, so that the smear is made ready too.
+    picture.uniforms.move.value.set(0, 1, 0);
+    paint();
+    picture.uniforms.move.value.set(0, 0, 0);
     for (const object of hidden) object.visible = false;
     for (const object of culled) object.frustumCulled = true;
   }
@@ -730,6 +765,9 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
     for (const object of hidden) object.visible = false;
     await ready;
   }
+
+  /** Seconds the world is still to be drawn as often as the screen allows, since the visitor last turned their head. */
+  let looking = 0;
 
   let roofed = 0;
   function step(dt: number) {
@@ -760,7 +798,8 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
     finish.uniforms.time.value = glow.time.value;
     shine();
     clouds.render(renderer, camera);
-    composer.render(dt);
+    paint();
+    looking -= dt;
   }
 
   finish.uniforms.stir.value = Number(!calm);
@@ -775,6 +814,7 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
   jump(BUILDING());
   await prepare();
   warm();
+  gauge();
 
   return {
     floors: settings.floors,
@@ -784,8 +824,14 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
       arrive();
     },
     draw(delta: number) {
-      watch(delta);
       step(Math.min(delta, 0.05));
+    },
+    watch,
+    /** How many steps below the finest this computer began. */
+    eased: quality,
+    /** Whether the visitor is turning their head: that shows fewer pictures a second most. */
+    get looking() {
+      return looking > 0;
     },
     goTo,
     goRound: () => goRound(1),
@@ -817,7 +863,11 @@ export async function createTower(renderer: WebGLRenderer, on: TowerEvents) {
         pick,
         hologram,
         scene,
-        state: () => ({ stop, height, angle, mode, quality, eye: camera.position.toArray(), feet: walker.feet.toArray(), calls: renderer.info.render.calls }),
+        picture,
+        bloom,
+        finish,
+        clouds,
+        state: () => ({ stop, height, angle, mode, quality, gauged, eye: camera.position.toArray(), feet: walker.feet.toArray(), calls: renderer.info.render.calls }),
       },
     }),
   };

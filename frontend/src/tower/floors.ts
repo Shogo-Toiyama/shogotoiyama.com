@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, type BufferGeometry, type Camera, Color, Frustum, Group, IcosahedronGeometry, MathUtils, Matrix4, Mesh, TorusGeometry, Vector3 } from 'three';
+import { Box3, BoxGeometry, type BufferGeometry, type Camera, Color, Frustum, Group, IcosahedronGeometry, MathUtils, Matrix4, Mesh, type Object3D, TorusGeometry, Vector3 } from 'three';
 import { type Solid, Solids, type Space } from './body';
 import { block, bolt, type FloorMesh, Kit, machinery, metal, shadowOnly } from './detail';
 import { box, clamp01, ease, EIGHTH, flat, join, octagon, rod, seeded, SILL, type Dims } from './dims';
@@ -130,6 +130,9 @@ export class Floors {
   private behind: FloorMesh[];
   private courses: { meshes: FloorMesh[]; travel: number }[];
   private shown: number[] = [];
+  /** Boxes round the floors in view whose glass is not all open, and whether the eye is inside the tower with them. */
+  glazed: Box3[] = [];
+  within = false;
   /** Plain slabs in place of the front doors, for when only their backs could be seen. */
   private slabs: Group;
 
@@ -169,6 +172,11 @@ export class Floors {
       octagon(a + 0.05, s.gap + SILL * 0.4, y + s.floor - SILL * 0.4),
     ]))));
     this.root.add(this.slabs, this.doors.root, shade, ...this.bands, ...this.posts, ...this.behind, ...this.courses.flatMap((one) => one.meshes), ...this.list.map((floor) => floor.root));
+  }
+
+  /** What is seen through the glass. */
+  get behindGlass(): Object3D[] {
+    return [this.slabs, ...this.bands, ...this.behind, ...this.list.map((floor) => floor.root)];
   }
 
   update(dt: number) {
@@ -224,10 +232,15 @@ export class Floors {
     const back = eye.x < 0 && ![0, 1, -1].some((i) => past(i, a * 0.6));
     this.slabs.visible = back;
     this.doors.show(back ? [] : near, near);
-    // Frosted glass draws the scene behind it a second time, so it matters most to leave it out.
+    // What is behind the glass is drawn a second time for it, so it matters most to leave it out.
     const glass = seen ? near : [];
+    this.glazed = glass.filter((i) => this.list[i].glass < GLASS_TIME).map((i) => new Box3(new Vector3(-corner, this.list[i].y, -corner), new Vector3(corner, this.list[i].y + this.d.s.floor, corner)));
+    this.within = inside;
     // From the front the lab shows only past the energy of a floor that is open.
     const labs = seen ? near : near.filter((i) => this.list[i].root.visible);
+    // Behind glass that is shut there is only the picture on it (see glass.ts): the lab itself is not to be seen.
+    const bare = inside || labs.some((i) => !seen || this.list[i].glass > 0);
+    for (const mesh of this.behind) bare ? mesh.layers.enable(0) : mesh.layers.disable(0);
     const show = (meshes: FloorMesh[], floors: number[]) => meshes.forEach((mesh) => mesh.show(floors));
     show([...this.bands, ...this.posts], near);
     show(this.behind, labs);

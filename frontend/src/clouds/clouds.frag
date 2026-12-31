@@ -115,7 +115,8 @@ void main() {
   span.y = min(span.y, FAR);
 
   // Where the rift stands: at one of its shards, or level with its middle.
-  float riftDistance = texture(riftLayer, ndc * 0.5 + 0.5).a;
+  vec2 inRift = (ndc * 0.5 + 0.5 - riftShare.xy) / riftShare.zw;
+  float riftDistance = inRift == clamp(inRift, 0.0, 1.0) ? texture(riftLayer, inRift).a : 0.0;
   if (riftDistance <= 0.0) riftDistance = dot(riftCenter - viewOrigin, cameraBasis[2]) / max(dot(ray, cameraBasis[2]), 0.01);
   // And the words, on a plane facing the opening view.
   float titleDistance = titleAhead > 0.0 ? titleAhead / max(dot(ray, normalize(vec3(0.0, 0.1, 1.0))), 0.01) : 0.0;

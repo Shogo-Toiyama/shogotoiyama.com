@@ -1,6 +1,6 @@
-import { DepthTexture, HalfFloatType, Matrix4, NoBlending, ShaderMaterial, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import { DepthTexture, HalfFloatType, Matrix4, NoBlending, ShaderMaterial, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer } from 'three';
 import { billows } from '../clouds/noise';
-import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const vertexShader = /* glsl */ `
 varying vec2 at;
@@ -20,8 +20,9 @@ const NEAR = 16;
  * Wind has no look of its own. It is felt as gusts: bands of air, standing in the world, that smear
  * whatever is seen through them along the way of travel as the visitor passes.
  */
-export class ScenePass extends Pass {
+export class ScenePass {
   readonly target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
+  private readonly smeared = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
   readonly uniforms = {
     picture: { value: this.target.texture },
     depth: { value: null as DepthTexture | null },
@@ -154,31 +155,34 @@ export class ScenePass extends Pass {
   private quad = new FullScreenQuad(this.smear);
 
   constructor(private scene: Scene, private camera: PerspectiveCamera) {
-    super();
-    this.needsSwap = false;
     this.target.depthTexture = this.uniforms.depth.value = new DepthTexture(1, 1, UnsignedIntType);
   }
 
   setSize(width: number, height: number) {
     this.target.setSize(width, height);
+    this.smeared.setSize(width, height);
   }
 
-  render(renderer: WebGLRenderer, _write: WebGLRenderTarget, read: WebGLRenderTarget) {
+  /** Gives the target the picture is in. */
+  render(renderer: WebGLRenderer) {
     renderer.setRenderTarget(this.target);
     renderer.clear();
     renderer.render(this.scene, this.camera);
     const u = this.uniforms;
+    // At rest there is nothing to smear.
+    if (u.move.value.lengthSq() + u.turn.value ** 2 < 1e-7) return this.target;
     u.project.value.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     u.unproject.value.copy(u.project.value).invert();
     u.eye.value.copy(this.camera.position);
-    renderer.setRenderTarget(read);
+    renderer.setRenderTarget(this.smeared);
     this.quad.render(renderer);
+    return this.smeared;
   }
 }
 
 /** The finish: film-like tones leaning to indigo in the dark and amber in the light, darker corners, a breath of grain. */
-export class FinishPass extends Pass {
-  readonly uniforms = { picture: { value: null as WebGLRenderTarget['texture'] | null }, toneMappingExposure: { value: 1 }, time: { value: 0 }, amount: { value: 1 }, depth: { value: null as DepthTexture | null }, sun: { value: new Vector3() }, lids: { value: 0 }, daze: { value: 0 }, inside: { value: 0 }, stir: { value: 1 }, aspect: { value: 1 } };
+export class FinishPass {
+  readonly uniforms = { picture: { value: null as Texture | null }, bloom: { value: null as Texture | null }, toneMappingExposure: { value: 1 }, time: { value: 0 }, amount: { value: 1 }, depth: { value: null as DepthTexture | null }, sun: { value: new Vector3() }, lids: { value: 0 }, daze: { value: 0 }, inside: { value: 0 }, stir: { value: 1 }, aspect: { value: 1 } };
   private quad = new FullScreenQuad(new ShaderMaterial({
     uniforms: this.uniforms,
     depthTest: false,
@@ -189,6 +193,8 @@ export class FinishPass extends Pass {
     fragmentShader: /* glsl */ `
       #include <tonemapping_pars_fragment>
       uniform sampler2D picture;
+      /** The light that spills over from what is bright, added here to save a pass of its own. */
+      uniform sampler2D bloom;
       uniform float time;
       uniform float amount;
       uniform sampler2D depth;
@@ -202,13 +208,14 @@ export class FinishPass extends Pass {
       uniform float stir;
       uniform float aspect;
       varying vec2 at;
+      vec4 seen(vec2 p) { return texture2D(picture, p) + texture2D(bloom, p); }
       float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
       /** The world as the hologram's light shows it: pressed into its blues, edges drawn, in lines. */
       vec3 projected(vec3 color, vec2 look, float corner) {
         vec2 off = look - 0.5;
         // The colours part a little towards the sides.
-        color.r = texture2D(picture, look - off * 0.007 * inside).r;
-        color.b = texture2D(picture, look + off * 0.007 * inside).b;
+        color.r = seen(look - off * 0.007 * inside).r;
+        color.b = seen(look + off * 0.007 * inside).b;
         color = min(color, 5.0);
         float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
         vec3 blue = mix(vec3(0.012, 0.03, 0.10), vec3(0.10, 0.32, 0.80), smoothstep(0.0, 0.55, light));
@@ -242,13 +249,13 @@ export class FinishPass extends Pass {
           float row = floor(at.y * 60.0), beat = floor(time * 20.0);
           look.x += (hash(vec2(row, beat)) - 0.5) * step(0.55, hash(vec2(beat, row + 7.0))) * 0.05 * torn;
         }
-        vec3 color = texture2D(picture, look).rgb;
+        vec3 color = seen(look).rgb;
         if (daze > 0.0) {
           // Round and even, as an eye blurs; turned from pixel to pixel so that no copies show.
           float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           for (float i = 0.0; i < 28.0; i++) {
             float a = i * 2.3999632 + turn;
-            color += min(texture2D(picture, at + sqrt((i + 0.5) / 28.0) * daze * 0.03 * vec2(cos(a) / aspect, sin(a))).rgb, 4.0);
+            color += min(seen(at + sqrt((i + 0.5) / 28.0) * daze * 0.03 * vec2(cos(a) / aspect, sin(a))).rgb, 4.0);
           }
           color /= 29.0;
         }
@@ -264,7 +271,7 @@ export class FinishPass extends Pass {
             float k = (i + shift) / 8.0 * whole;
             vec2 q = at + to * k;
             if (texture2D(depth, q).r < 0.99999) continue;
-            shaft += min(max(texture2D(picture, q).rgb - 0.03, 0.0), 1.2) * (1.0 - 0.55 * k);
+            shaft += min(max(seen(q).rgb - 0.03, 0.0), 1.2) * (1.0 - 0.55 * k);
           }
           vec2 way = at - sun.xy;
           color += shaft / 8.0 * whole * sun.z * exp(-dot(way, way) * 1.6);
@@ -289,10 +296,12 @@ export class FinishPass extends Pass {
       }`,
   }));
 
-  render(renderer: WebGLRenderer, write: WebGLRenderTarget, read: WebGLRenderTarget) {
-    this.uniforms.picture.value = read.texture;
+  /** Draws it onto the canvas. */
+  render(renderer: WebGLRenderer, picture: Texture, bloom: Texture) {
+    this.uniforms.picture.value = picture;
+    this.uniforms.bloom.value = bloom;
     this.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
-    renderer.setRenderTarget(this.renderToScreen ? null : write);
+    renderer.setRenderTarget(null);
     this.quad.render(renderer);
   }
 }

@@ -1,6 +1,6 @@
 import {
-  CustomBlending, Data3DTexture, GLSL3, HalfFloatType, LinearFilter, Matrix4, Mesh, NoBlending, OneFactor, OrthographicCamera, PlaneGeometry, RGBAFormat,
-  Scene, ShaderMaterial, SrcAlphaFactor, UnsignedByteType, Vector2, Vector3, WebGL3DRenderTarget, WebGLRenderTarget, ZeroFactor, Frustum, Box3,
+  CustomBlending, Data3DTexture, GLSL3, HalfFloatType, LinearFilter, MathUtils, Matrix4, Mesh, NoBlending, OneFactor, OrthographicCamera, PlaneGeometry, RGBAFormat,
+  Scene, ShaderMaterial, SrcAlphaFactor, UnsignedByteType, Vector2, Vector3, Vector4, WebGL3DRenderTarget, WebGLRenderTarget, ZeroFactor, Frustum, Box3,
   type PerspectiveCamera, type Texture, type WebGLRenderer,
 } from 'three';
 import { billows } from '../clouds/noise';
@@ -23,6 +23,15 @@ out vec2 at;
 void main() {
   at = position.xy * 0.5 + 0.5;
   gl_Position = vec4(position.xy, 1.0, 1.0);
+}`;
+
+/** The same for only a part of the picture: left, bottom, right and top, 0 to 1. */
+const partVertex = /* glsl */ `
+uniform vec4 part;
+out vec2 at;
+void main() {
+  at = mix(part.xy, part.zw, position.xy * 0.5 + 0.5);
+  gl_Position = vec4(at * 2.0 - 1.0, 1.0, 1.0);
 }`;
 
 const bakeHead = /* glsl */ `
@@ -305,6 +314,10 @@ export class Clouds {
   private frustum = new Frustum();
   private m = new Matrix4();
   private size = new Vector2();
+  /** The part of the picture the cloud can be in: left, bottom, right and top, 0 to 1. */
+  private part = new Vector4(0, 0, 1, 1);
+  private before = '';
+  private upper = false;
 
   constructor() {
     this.march = new ShaderMaterial({
@@ -318,15 +331,15 @@ export class Clouds {
     this.quad = new Mesh(triangle, this.march);
     this.quad.frustumCulled = false;
     this.stage.add(this.quad);
-    const maps = { behind: { value: this.target.textures[0] }, before: { value: this.target.textures[1] }, away: { value: this.target.textures[2] } };
+    const maps = { part: { value: this.part }, behind: { value: this.target.textures[0] }, before: { value: this.target.textures[1] }, away: { value: this.target.textures[2] } };
     const beyond = new Mesh(triangle, new ShaderMaterial({
-      glslVersion: GLSL3, vertexShader: flatVertex, depthTest: false, ...over, uniforms: maps,
+      glslVersion: GLSL3, vertexShader: partVertex, depthTest: false, ...over, uniforms: maps,
       fragmentShader: `in vec2 at;\nout vec4 made;\nuniform sampler2D behind;\n${softGLSL}\nvoid main() { made = soft(behind, at); if (made.a > 0.999) discard; }`,
     }));
     // After the ground, which keeps no depth, and before everything that stands on it.
     beyond.renderOrder = -0.5;
     const nearer = new Mesh(triangle, new ShaderMaterial({
-      glslVersion: GLSL3, vertexShader: flatVertex, transparent: true, ...over, uniforms: { ...maps, lens: { value: new Vector2() }, slope: { value: new Vector2() } },
+      glslVersion: GLSL3, vertexShader: partVertex, transparent: true, ...over, uniforms: { ...maps, lens: { value: new Vector2() }, slope: { value: new Vector2() } },
       fragmentShader: /* glsl */ `
         in vec2 at;
         out vec4 made;
@@ -399,15 +412,55 @@ export class Clouds {
     this.quad.material = this.march;
   }
 
+  /** Finds the part of the picture the cloud can be in, from the corners of its box. */
+  private frame() {
+    const { min, max } = this.bounds;
+    const corners = Array.from({ length: 8 }, (_, i) => new Vector4(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z, 1).applyMatrix4(this.m));
+    let [left, low, right, high] = [1, 1, -1, -1];
+    const take = ({ x, y, w }: Vector4) => {
+      left = Math.min(left, x / w);
+      right = Math.max(right, x / w);
+      low = Math.min(low, y / w);
+      high = Math.max(high, y / w);
+    };
+    // What is behind the eye is cut off along the edges.
+    const NEAR = 0.1;
+    corners.forEach((a, i) => {
+      if (a.w >= NEAR) take(a);
+      for (const bit of [1, 2, 4]) {
+        const b = corners[i | bit];
+        if (!(i & bit) && a.w < NEAR !== b.w < NEAR) take(a.clone().lerp(b, (NEAR - a.w) / (b.w - a.w)));
+      }
+    });
+    // In whole pixels of the cloud's own picture, with a few to spare for reading it softly.
+    const { width, height } = this.target;
+    const out = (at: number, size: number, way: number) => MathUtils.clamp((way < 0 ? Math.floor : Math.ceil)((at * 0.5 + 0.5) * size) + 2 * way, 0, size) / size;
+    this.part.set(out(left, width, -1), out(low, height, -1), out(right, width, 1), out(high, height, 1));
+    // The rays are cast a little further than the picture is used.
+    const from = [Math.max(this.part.x * width - 2, 0), Math.max(this.part.y * height - 2, 0)];
+    const to = [Math.min(this.part.z * width + 2, width), Math.min(this.part.w * height + 2, height)];
+    // Seen from one place the cloud changes too slowly to tell: then the upper and the lower half take turns.
+    const view = [...this.m.elements, ...this.part.toArray(), width, height, this.steps].join();
+    if (view === this.before) {
+      const middle = Math.round((from[1] + to[1]) / 2);
+      if ((this.upper = !this.upper)) from[1] = middle;
+      else to[1] = middle;
+    }
+    this.before = view;
+    this.target.scissorTest = true;
+    this.target.scissor.set(from[0], from[1], to[0] - from[0], to[1] - from[1]);
+  }
+
   /** Draws the cloud for this frame, unless none of it is in view. */
   render(renderer: WebGLRenderer, camera: PerspectiveCamera) {
     camera.updateMatrixWorld();
     this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const seen = this.frustum.setFromProjectionMatrix(this.m).intersectsBox(this.bounds);
     for (const part of this.parts) part.visible = seen;
-    if (!seen) return;
+    if (!seen) return void (this.before = '');
     renderer.getDrawingBufferSize(this.size);
     this.target.setSize(Math.ceil(this.size.x / this.coarse), Math.ceil(this.size.y / this.coarse));
+    this.frame();
     const u = this.march.uniforms;
     u.eye.value.copy(camera.position);
     u.unproject.value.copy(this.m).invert();

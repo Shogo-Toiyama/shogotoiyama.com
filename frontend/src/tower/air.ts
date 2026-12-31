@@ -68,7 +68,7 @@ vec3 airGlow(vec3 eye, vec3 way, float far) {
     float h2 = max(dot(q, q) - b * b, 0.0) + ${LAMP * LAMP}.0;
     float h = sqrt(h2);
     float e = far + b;
-    sum += airLamps[i].w * ${LAMP ** 3}.0 * (0.5 / h2) * (e / (e * e + h2) - b / (b * b + h2) + (atan(e / h) - atan(b / h)) / h);
+    sum += airLamps[i].w * ${LAMP ** 3}.0 * (0.5 / h2) * (e / (e * e + h2) - b / (b * b + h2) + atan(h * far, h2 + e * b) / h);
   }
   return vec3(1.0, 0.36, 0.075) * sum;
 }

@@ -113,10 +113,13 @@ export function surroundings(scene: Scene, renderer: WebGLRenderer) {
   sun.shadow.normalBias = 0.12;
   const reach = 110;
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 10, far: 700 });
-  scene.add(dome, ...planet(1500, new Vector3(-6200, 700, -3600)), ground, new HemisphereLight(0x7f94e0, 0x1c1a30, 0.34), sun, sun.target);
+  const far = [dome, ...planet(1500, new Vector3(-6200, 700, -3600)), ground];
+  scene.add(...far, new HemisphereLight(0x7f94e0, 0x1c1a30, 0.34), sun, sun.target);
 
   const toSun = SUN.clone().multiplyScalar(330);
   return {
+    /** All that lies beyond the tower. */
+    far,
     /** Tells the ground the shape of what stands on it. */
     measure(d: Dims) {
       cast.castTower.value.set(d.a, d.top, d.coreHeight, d.pillar.base);

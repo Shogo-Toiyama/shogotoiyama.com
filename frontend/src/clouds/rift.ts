@@ -15,6 +15,7 @@ import {
   RGBAFormat,
   Scene,
   Vector3,
+  Vector4,
   WebGLRenderTarget,
   type IUniform,
   type WebGLRenderer,
@@ -111,9 +112,11 @@ uniform mat3 cameraBasis;
 uniform vec2 viewScale;
 uniform vec2 viewShift;
 uniform mat4 riftMatrix;
+/** From the whole picture to the part of it that is drawn. */
+uniform vec4 windowMap;
 vec4 project(vec3 world) {
   vec3 v = (world - viewOrigin) * cameraBasis;
-  return vec4(v.xy / viewScale - viewShift * v.z, v.z * 1.0001 - 2.0, v.z);
+  return vec4((v.xy / viewScale - viewShift * v.z) * windowMap.xy + windowMap.zw * v.z, v.z * 1.0001 - 2.0, v.z);
 }`;
 
 const SHARD_VERTEX = `precision highp float;
@@ -265,12 +268,14 @@ interface Piece {
 const Z = new Vector3(0, 0, 1);
 
 export class Rift {
-  readonly target = new WebGLRenderTarget(1, 1, {
-    type: HalfFloatType,
-    format: RGBAFormat,
-    minFilter: NearestFilter,
-    magFilter: NearestFilter,
-  });
+  /** The picture of it: one as large as the whole picture for when it breaks, and until then a small one round the star. */
+  private readonly targets = [0, 1].map(
+    () => new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, minFilter: NearestFilter, magFilter: NearestFilter }),
+  );
+  /** The one last drawn, and which part of the picture it shows, in the picture's pixels: left, bottom, width, height. */
+  readonly layer = { value: this.targets[0].texture };
+  readonly window = { value: new Vector4(0, 0, 1, 1) };
+  private readonly windowMap = { value: new Vector4(1, 1, 0, 0) };
   private readonly scene = new Scene();
   private readonly camera = new OrthographicCamera();
   private readonly crystals: Crystal[] = [];
@@ -299,7 +304,7 @@ export class Rift {
     const f = new Vector3(...forward).normalize();
     const right = new Vector3().crossVectors(new Vector3(0, 1, 0), f).normalize();
     const up = new Vector3().crossVectors(f, right);
-    const shared = { ...view, riftMatrix: { value: new Matrix4().makeBasis(right, up, f).setPosition(...center) } };
+    const shared = { ...view, windowMap: this.windowMap, riftMatrix: { value: new Matrix4().makeBasis(right, up, f).setPosition(...center) } };
     const rand = random(0x71f7);
 
     // The jagged outline: corners alternate in and out, unevenly.
@@ -467,10 +472,15 @@ export class Rift {
   /**
    * Draws the rift into the target, at twice the given size: the clouds average four of its
    * pixels into each of theirs. since: seconds since each of the three strikes, negative
-   * before it.
+   * before it. around: the part of the picture it is sure to lie in, as `window`; none for all of it.
    */
-  render(renderer: WebGLRenderer, since: number[], time: number, width: number, height: number) {
-    this.target.setSize(width * 2, height * 2);
+  render(renderer: WebGLRenderer, since: number[], time: number, width: number, height: number, around: Vector4 | null = null) {
+    const target = this.targets[around ? 1 : 0];
+    const { x, y, z: wide, w: high } = around ?? new Vector4(0, 0, width, height);
+    this.window.value.set(x, y, wide, high);
+    this.windowMap.value.set(width / wide, height / high, (width - 2 * x) / wide - 1, (height - 2 * y) / high - 1);
+    this.layer.value = target.texture;
+    target.setSize(wide * 2, high * 2);
     const [first, second, third] = since;
 
     // Each strike is over almost at once; then the tear only strains, until the next.
@@ -524,7 +534,7 @@ export class Rift {
 
     const matrix = new Matrix4();
     const position = new Vector3();
-    const target = new Vector3();
+    const thrown = new Vector3();
     const rotation = new Quaternion();
     const spin = new Quaternion();
     const scale = new Vector3();
@@ -558,8 +568,8 @@ export class Rift {
         const hang = pose || piece.cracked ? 0.36 * easeOut(phase(start, 0, 0.4)) + 0.05 * phase(start, 0.3, 1) : 0;
         const away = hang + (1 - hang) * easeOut(phase(third, 0, 0.9)) + 0.12 * Math.max(third, 0);
         const direction = (pose ? pose.direction : 0) + piece.side;
-        target.set(Math.sin(direction) * piece.reach, Math.cos(direction) * piece.reach * 1.1, piece.depth);
-        position.lerp(target, away);
+        thrown.set(Math.sin(direction) * piece.reach, Math.cos(direction) * piece.reach * 1.1, piece.depth);
+        position.lerp(thrown, away);
         if (start > 0) position.add(shake(i, tremor * 0.4 * (1 - phase(third, 0, 0.2))));
         rotation.multiply(spin.setFromAxisAngle(piece.axis, piece.turns * away));
         size = pose ? 1 + 0.9 * phase(third, 0, 0.6) : start > 0 ? 0.6 + piece.delay * 0.9 : 0;
@@ -581,11 +591,15 @@ export class Rift {
     });
     this.matrices.needsUpdate = true;
 
-    renderer.setRenderTarget(this.target);
+    renderer.setRenderTarget(target);
     renderer.setClearColor(0x000000, 0);
     renderer.clear();
     renderer.render(this.scene, this.camera);
     renderer.setRenderTarget(null);
+  }
+
+  dispose() {
+    for (const target of this.targets) target.dispose();
   }
 
   /**

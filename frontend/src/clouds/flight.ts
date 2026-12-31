@@ -14,6 +14,7 @@ import {
   Scene,
   Vector2,
   Vector3,
+  Vector4,
   WebGLRenderTarget,
   type IUniform,
   type WebGLRenderer,
@@ -88,6 +89,10 @@ export interface CloudFlight {
   draw(now: number, delta: number): void;
   /** Lifts the view off the valley, 0 to 1: at 1 there is nothing but stars. */
   raise(share: number): void;
+  /** Told how long each picture of the screen took, whether or not it was drawn anew. */
+  watch(delta: number): void;
+  /** Draws the clouds at least so many steps coarser than the finest. */
+  ease(steps: number): void;
   /** Lets the opening words appear. */
   write(): void;
   /** Whether they all stand. */
@@ -97,6 +102,9 @@ export interface CloudFlight {
   readonly through: boolean;
   dispose(): void;
 }
+
+/** How far from the rift's middle the crystals reach before they break. */
+const STAR_REACH = 1000;
 
 /** How white the picture is as it changes to the other side: the clouds of both still show a little. */
 export const WHITE = 0.45;
@@ -125,7 +133,7 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
     time: { value: 0 },
     frame: { value: 0 },
     maxSteps: { value: 160 },
-    riftLayer: { value: null },
+    riftShare: { value: new Vector4(0, 0, 1, 1) },
     riftCenter: { value: new Vector3(...cameraAt(1)) },
     riftLight: { value: 0 },
     riftSeed: { value: 0 },
@@ -147,6 +155,10 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
     ghosts: { value: 0 },
     starDirection: { value: new Vector3(...STAR_DIRECTION).normalize() },
   };
+  const { viewOrigin, cameraBasis: basisUniform, viewScale: scaleUniform, viewShift } = uniforms;
+  const rift = new Rift(cameraAt(1), VIEW_FORWARD, { viewOrigin, cameraBasis: basisUniform, viewScale: scaleUniform, viewShift, billows });
+  Object.assign(uniforms, { riftLayer: rift.layer, riftWindow: rift.window });
+  uniforms.bolts.value = rift.bolts;
   const pass = (vertexShader: string, fragmentShader: string, own: Record<string, IUniform>) => {
     const material = new RawShaderMaterial({
       glslVersion: GLSL3,
@@ -177,8 +189,13 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
     () => new WebGLRenderTarget(1, 1, { count: 3, type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }),
   );
   let lastClouds = '';
-  /** `share`: how much of the picture is new, 0 to 1. */
-  function drawClouds(inFlight: boolean, share: number) {
+  /** Which half of the clouds is drawn next, when they are drawn by halves. */
+  let half = 0;
+  /**
+   * `share`: how much of the picture is new, 0 to 1. `halves`: only the upper or the lower half this time and
+   * the other the next, with twice the time gone by for each. At rest they move too slowly for it to show.
+   */
+  function drawClouds(inFlight: boolean, share: number, halves = false) {
     const target = cloudLayers[inFlight ? 1 : 0];
     const scale = QUALITY[quality][inFlight ? 1 : 0];
     target.setSize(Math.max(Math.round(resolution.x * scale), 1), Math.max(Math.round(resolution.y * scale), 1));
@@ -186,6 +203,10 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
     // Another size starts afresh.
     const clouds = `${inFlight} ${target.width}x${target.height}`;
     cloudMaterial.blendAlpha = clouds === lastClouds ? share : 1;
+    halves &&= clouds === lastClouds;
+    target.scissorTest = halves;
+    const middle = target.height >> 1;
+    if (halves) target.scissor.set(0, (half ^= 1) * middle, target.width, half ? target.height - middle : middle);
     lastClouds = clouds;
     renderer.setRenderTarget(target);
     renderer.autoClear = false;
@@ -197,10 +218,6 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
     uniforms.nearClouds.value = target.textures[2];
   }
 
-  const { viewOrigin, cameraBasis: basisUniform, viewScale: scaleUniform, viewShift } = uniforms;
-  const rift = new Rift(cameraAt(1), VIEW_FORWARD, { viewOrigin, cameraBasis: basisUniform, viewScale: scaleUniform, viewShift, billows });
-  uniforms.riftLayer.value = rift.target.texture;
-  uniforms.bolts.value = rift.bolts;
   // Draw it once now, so its shaders are ready and the flight does not stall as it opens.
   rift.render(renderer, [2, 2, 2], 0, 16, 16);
 
@@ -249,6 +266,7 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
   /** How far the view was raised when the clouds were last drawn. */
   let raisedBefore = 0;
   let lastSize = '';
+  let viewBefore = '';
   let warm = false;
 
   function resize() {
@@ -265,9 +283,23 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
     viewScale.set(VIEW_TAN_HALF * (resolution.x / resolution.y), VIEW_TAN_HALF);
   }
 
+  /** The part of the picture the star of crystals lies in, grown to whole steps so that it seldom changes size. */
+  function starWindow(from: Vector3) {
+    const v = new Vector3(...cameraAt(1)).sub(from).applyMatrix3(new Matrix3().copy(cameraBasis).transpose());
+    const STEP = 64;
+    const side = (at: number, scale: number, shift: number, size: number): [number, number] => {
+      const middle = (at / v.z / scale - shift) * 0.5 + 0.5;
+      const reach = (STAR_REACH / v.z / scale) * 0.55;
+      const wide = Math.min(Math.ceil((2 * reach * size) / STEP) * STEP, size);
+      return [Math.min(Math.max(Math.round(middle * size - wide / 2), 0), size - wide), wide];
+    };
+    const [x, wide] = side(v.x, viewScale.x, viewShift.value.x, resolution.x);
+    const [y, high] = side(v.y, viewScale.y, viewShift.value.y, resolution.y);
+    return new Vector4(x, y, wide, high);
+  }
+
   /** Draws one frame. `delta` is in seconds. */
   function draw(now: number, delta: number) {
-    watch(delta);
     if (flying) moment = Math.min((now - flightStart) / 1000 / SECONDS, 1);
     const seconds = now / 1000;
     const since = STRIKES.map((strike) => (moment - strike) * SECONDS);
@@ -334,13 +366,20 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
     const wordsAhead = written >= 0 && title.ahead;
     uniforms.titleAhead.value = wordsAhead ? title.gate.clone().sub(position).dot(new Vector3(...VIEW_FORWARD)) : 0;
     uniforms.titleVeil.value = ramp(moment, 0.03, 0.2);
-    if (wordsAhead || !warm) title.render(renderer, warm ? written : 100, resolution.x, resolution.y);
-    rift.render(renderer, since, seconds, resolution.x, resolution.y);
+    // Once they are written only the light at the edge of the signature moves, and slowly: every other picture will do.
+    const view = [resolution.x, resolution.y, viewShift.value.y, ...position.toArray(), viewScale.y].join();
+    const settled = written > WRITTEN + 1 && view === viewBefore;
+    viewBefore = view;
+    if ((wordsAhead && !(settled && frame % 2)) || !warm) title.render(renderer, warm ? written : 100, resolution.x, resolution.y);
+    // Until it breaks the star is a small part of the picture.
+    rift.render(renderer, since, seconds, resolution.x, resolution.y, since[0] > 0 || !warm ? null : starWindow(position));
+    const { x, y, z: wide, w: high } = rift.window.value;
+    uniforms.riftShare.value.set(x / resolution.x, y / resolution.y, wide / resolution.x, high / resolution.y);
     uniforms.boltPoints.value = calm ? 0 : rift.boltPoints;
     // Before the first strike there is only a light in the middle, faint until something discharges across it.
     uniforms.riftSeed.value = since[0] > 0 ? flare(since[0], 9) : 0.10 + 0.16 * pulse(seconds) + (calm ? 0 : 0.85 * Math.min(rift.spark, 1.6)) + 0.9 * ramp(since[0], -1.7, 0);
     // Until the first strike the rift is only the star of crystals.
-    uniforms.riftReach.value = since[0] > 0 ? 1e9 : 1000;
+    uniforms.riftReach.value = since[0] > 0 ? 1e9 : STAR_REACH;
     if (!warm) {
       // Make both sizes and their shaders before anything moves.
       drawClouds(true, 1);
@@ -352,12 +391,17 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
     const moving = Math.max(ramp(moment, 0, 0.2) * 0.6, Math.min(Math.abs(viewShift.value.y - raisedBefore) * 200, 1));
     raisedBefore = viewShift.value.y;
     // From the first strike on the view jolts, and what is left of the frame before would show as a double.
-    drawClouds(moment > 0.2, since[0] > 0 ? 1 : Math.max(still, moving));
+    const slow = moment === 0 && moving === 0;
+    drawClouds(moment > 0.2, since[0] > 0 ? 1 : Math.max(slow ? 1 - Math.exp(-delta * 16) : still, moving), slow);
     renderer.render(compositePass, camera);
   }
 
   return {
     draw,
+    watch,
+    ease(steps) {
+      if (!flying) quality = Math.min(Math.max(quality, steps), QUALITY.length - 1);
+    },
     setOff(now) {
       if (flying) return;
       flying = true;
@@ -378,7 +422,8 @@ export function cloudFlight(renderer: WebGLRenderer): CloudFlight {
     dispose() {
       title.dispose();
       field.dispose();
-      for (const target of [...cloudLayers, rift.target]) target.dispose();
+      for (const target of [...cloudLayers]) target.dispose();
+      rift.dispose();
       for (const scene of [cloudPass, compositePass]) {
         scene.traverse((object) => {
           if (!(object instanceof Mesh)) return;

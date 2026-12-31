@@ -12,9 +12,12 @@ uniform float time;
 uniform float frame;
 /**
  * The rift (see rift.ts), at twice the picture's resolution: its colour, and in alpha its distance
- * from the camera, 0 where empty.
+ * from the camera, 0 where empty. It covers only a part of the picture: left, bottom, width and height,
+ * in the picture's pixels, and the same as shares of the picture.
  */
 uniform highp sampler2D riftLayer;
+uniform vec4 riftWindow;
+uniform vec4 riftShare;
 uniform vec3 riftCenter;
 /** How far ahead of the camera the plane of the opening words is, straight ahead; 0 once they are passed. */
 uniform float titleAhead;

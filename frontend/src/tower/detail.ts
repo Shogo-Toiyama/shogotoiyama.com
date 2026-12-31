@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { box, rod, seeded } from './dims';
 import { air } from './air';
+import { frosted } from './glass';
 
 // Detail comes at three sizes: shapes, small machinery (`machinery` below) and, on every surface,
 // a drawn sheet of panel lines, rivets and slots.
@@ -134,8 +135,7 @@ export const metal = {
   steel: new MeshStandardMaterial({ color: 0x8d919b, metalness: 0.85, roughness: 0.42 }),
   brass: new MeshStandardMaterial({ color: 0xc08a4c, metalness: 0.95, roughness: 0.36 }),
   glow: running(1.1, 3.2),
-  /** White frosted glass: what is behind shows as soft shapes and light. */
-  glass: new MeshPhysicalMaterial({ color: 0xf4f6fb, roughness: 0.42, metalness: 0, transmission: 0.94, thickness: 0.6, ior: 1.2, emissive: 0xdfe6f5, emissiveIntensity: 0.035 }),
+  glass: frosted,
   /** Lamps and blank screens. */
   lamp: new MeshBasicMaterial({ color: new Color(0.82, 0.86, 0.95) }),
 };
